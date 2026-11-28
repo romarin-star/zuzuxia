@@ -15,8 +15,7 @@ import java.io.IOException;
 /**
  * 登录拦截器：解析 {@code Authorization: Bearer <token>} 并写入 {@link UserContext}。
  *
- * <p>哪些路径需要登录由 {@code WebMvcConfig} 的 excludePathPatterns 决定，
- * 本类不做路径判断。
+ * <p>公开路径按 HTTP 方法精确匹配，物品写操作始终要求登录。
  */
 @Component
 @RequiredArgsConstructor
@@ -26,6 +25,7 @@ public class AuthInterceptor implements HandlerInterceptor {
 
     private final JwtUtil jwtUtil;
     private final ObjectMapper objectMapper;
+    private final com.zuzuxia.service.UserService users;
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler)
@@ -36,6 +36,12 @@ public class AuthInterceptor implements HandlerInterceptor {
         }
 
         String header = request.getHeader("Authorization");
+        UserContext.clear();
+        String path=request.getRequestURI();
+        if(path.equals("/api/auth/login")||path.equals("/api/auth/register")||path.equals("/api/ping")) return true;
+        boolean publicPath=path.equals("/api/ping") || path.equals("/api/auth/login") || path.equals("/api/auth/register") ||
+            (HttpMethod.GET.matches(request.getMethod()) && (path.equals("/api/categories") || path.equals("/api/items") || path.equals("/api/items/hot") || path.equals("/api/items/recommend") || path.matches("/api/items/[0-9]+(/available-periods)?")));
+        if(publicPath && (header==null || !header.startsWith(BEARER_PREFIX))) return true;
         if (header == null || !header.startsWith(BEARER_PREFIX)) {
             writeUnauthorized(response);
             return false;
@@ -44,11 +50,13 @@ public class AuthInterceptor implements HandlerInterceptor {
         String token = header.substring(BEARER_PREFIX.length()).trim();
         Long userId = jwtUtil.getUserId(token);
         if (userId == null) {
+            if(publicPath) return true;
             writeUnauthorized(response);
             return false;
         }
 
-        UserContext.set(userId, jwtUtil.getUsername(token), jwtUtil.getRole(token));
+        var user=users.active(userId);
+        UserContext.set(userId, user.get("username").toString(),user.get("role").toString());
         return true;
     }
 

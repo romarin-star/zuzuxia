@@ -48,7 +48,7 @@ request.interceptors.response.use(
     }
 
     // 其他业务错误：后端返回的 message 就是给用户看的中文提示
-    ElMessage.error(res.message || '操作失败')
+    if (!response.config.silent) ElMessage.error(res.message || '操作失败')
     return Promise.reject(new Error(res.message || '操作失败'))
   },
   (error) => {
@@ -60,7 +60,7 @@ request.interceptors.response.use(
     const msg = error.code === 'ECONNABORTED'
       ? '请求超时，请检查后端服务是否已启动'
       : error.message || '网络异常'
-    ElMessage.error(msg)
+    if (!error.config?.silent) ElMessage.error(msg)
     return Promise.reject(error)
   }
 )

@@ -1,11 +1,18 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useUserStore } from '@/stores/user'
+import { useFavoritesStore } from '@/stores/favorites'
+import '@/styles/user-theme.css'
 
 const router = useRouter()
 const userStore = useUserStore()
+const favorites = useFavoritesStore()
+const refreshFavorites = () => favorites.ensure(true).catch(() => {})
+watch(() => userStore.token, refreshFavorites, { immediate: true })
+onMounted(() => window.addEventListener('focus', refreshFavorites))
+onUnmounted(() => window.removeEventListener('focus', refreshFavorites))
 
 const menus = [
   { path: '/', label: '物品大厅', icon: 'HomeFilled' },
@@ -41,11 +48,11 @@ async function handleCommand(command) {
   <el-container class="user-layout">
     <el-header class="header">
       <div class="header-inner">
-        <div class="logo" @click="router.push('/')">
+        <router-link class="logo" to="/" aria-label="租租侠物品大厅">
           <span class="logo-mark">租</span>
           <span class="logo-text">租租侠</span>
           <span class="logo-sub">闲置物品租赁平台</span>
-        </div>
+        </router-link>
 
         <el-menu
           :default-active="activeMenu"
@@ -105,6 +112,7 @@ async function handleCommand(command) {
 
 <style scoped>
 .user-layout {
+  background: var(--rental-surface);
   min-height: 100vh;
   display: flex;
   flex-direction: column;
@@ -162,6 +170,7 @@ async function handleCommand(command) {
 }
 
 .nav-menu {
+  --el-menu-active-color: var(--el-color-primary);
   flex: 1;
   border-bottom: none;
 }
@@ -208,5 +217,14 @@ async function handleCommand(command) {
   color: var(--el-text-color-secondary);
   line-height: 60px;
   border-top: 1px solid var(--el-border-color-lighter);
+}
+@media (max-width: 850px) {
+  .header { height: auto; }
+  .header-inner { height: auto; flex-wrap: wrap; gap: 0; padding-top: 10px; overflow: visible; }
+  .logo { margin-right: auto; }
+  .logo-sub, .balance { display: none; }
+  .nav-menu { order: 3; width: 100%; flex: 0 0 100%; overflow-x: auto; margin-top: 8px; --el-menu-horizontal-height: 48px; }
+  .nav-menu :deep(.el-menu-item) { padding: 0 13px; }
+  .header-right { gap: 8px; }
 }
 </style>

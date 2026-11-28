@@ -18,12 +18,12 @@ export default defineConfig({
     proxy: {
       // 前端代码里统一写 /api/xxx，由这里转发到后端，避免跨域与写死后端地址
       '/api': {
-        target: 'http://localhost:8080',
+        target: 'http://127.0.0.1:8080',
         changeOrigin: true
       },
       // 上传的图片同样走后端
       '/uploads': {
-        target: 'http://localhost:8080',
+        target: 'http://127.0.0.1:8080',
         changeOrigin: true
       }
     }

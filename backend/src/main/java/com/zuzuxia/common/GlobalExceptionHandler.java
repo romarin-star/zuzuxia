@@ -14,6 +14,10 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 @Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+    @ExceptionHandler(org.springframework.dao.DuplicateKeyException.class)
+    public Result<Void> duplicate(Exception e){return Result.error(ResultCode.CONFLICT);}
+    @ExceptionHandler({org.springframework.http.converter.HttpMessageNotReadableException.class,org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class,IllegalArgumentException.class})
+    public Result<Void> invalid(Exception e){return Result.error(ResultCode.PARAM_ERROR);}
 
     /** 业务异常：按枚举返回对应业务码 */
     @ExceptionHandler(BizException.class)

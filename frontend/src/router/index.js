@@ -7,7 +7,7 @@ import { createRouter, createWebHistory } from 'vue-router'
  *   - meta.requiresAuth : 需要登录（默认 true，登录页显式设为 false）
  *   - meta.role         : 需要的角色，如 'ADMIN'
  *
- * 当前仅为底座骨架，各模块页面由对应负责人在自己的分支上按分工补充。
+ * 课程演示业务页面，细粒度权限由后端再次校验。
  */
 const routes = [
   {
@@ -23,13 +23,18 @@ const routes = [
       {
         path: '',
         name: 'home',
-        component: () => import('@/views/user/Home.vue'),
-        meta: { title: '首页' }
-      }
-      // TODO 何金泉：物品大厅 /items、物品详情 /items/:id
-      //              → views/user/ItemList.vue、views/user/ItemDetail.vue
-      // TODO 王浩名：发布物品 /publish、订单中心 /orders、钱包 /wallet、个人中心 /profile
-      //              → views/user/Publish.vue、views/user/OrderList.vue 等
+        component: () => import('@/views/user/Discovery.vue'),
+        meta: { title: '物品大厅',requiresAuth:false }
+      },
+      {path:'items',component:()=>import('@/views/user/ItemList.vue'),meta:{title:'全部物品',requiresAuth:false}},
+      {path:'items/mine',component:()=>import('@/views/user/ItemList.vue'),meta:{title:'我的发布'}},
+      {path:'items/:id',component:()=>import('@/views/user/ItemDetail.vue'),meta:{title:'物品详情',requiresAuth:false}},
+      {path:'favorites',component:()=>import('@/views/user/ItemList.vue'),meta:{title:'我的收藏'}},
+      {path:'publish',component:()=>import('@/views/user/Publish.vue'),meta:{title:'发布闲置'}},
+      {path:'orders',component:()=>import('@/views/user/OrderList.vue'),meta:{title:'订单中心'}},
+      {path:'wallet',component:()=>import('@/views/user/Wallet.vue'),meta:{title:'我的钱包'}},
+      {path:'profile',component:()=>import('@/views/user/Profile.vue'),meta:{title:'个人中心'}},
+      {path:'credit/:id',component:()=>import('@/views/user/Credit.vue'),meta:{title:'信用档案'}}
     ]
   },
   {
@@ -40,12 +45,10 @@ const routes = [
       {
         path: '',
         name: 'admin-home',
-        component: () => import('@/views/admin/Dashboard.vue'),
+        component: () => import('@/views/admin/Management.vue'),
         meta: { title: '管理后台' }
-      }
-      // TODO 伍嘉豪：用户管理 /admin/users、物品管理 /admin/items、
-      //              订单管理 /admin/orders、分类管理 /admin/categories
-      //              → views/admin/UserList.vue、views/admin/ItemList.vue 等
+      },
+      ...['users','items','orders','categories'].map(path=>({path,component:()=>import('@/views/admin/Management.vue'),meta:{title:({users:'用户管理',items:'物品管理',orders:'订单管理',categories:'分类管理'})[path]}}))
     ]
   },
   {

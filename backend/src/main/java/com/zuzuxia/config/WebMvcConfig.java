@@ -59,7 +59,6 @@ public class WebMvcConfig implements WebMvcConfigurer {
         // 顺序重要：先 AuthInterceptor 填充 UserContext，再 AdminInterceptor 判角色
         registry.addInterceptor(authInterceptor)
                 .addPathPatterns("/api/**")
-                .excludePathPatterns(PUBLIC_PATHS)
                 .order(1);
 
         registry.addInterceptor(adminInterceptor)

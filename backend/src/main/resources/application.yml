@@ -2,6 +2,10 @@ server:
   port: 8080
 
 spring:
+  datasource:
+    hikari:
+      # Lock-then-check must see the preceding transaction's committed rows.
+      transaction-isolation: TRANSACTION_READ_COMMITTED
   application:
     name: zuzuxia-backend
   profiles:

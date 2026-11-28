@@ -1,0 +1,37 @@
+/* Limited to the public user interface and its teleported quick-preview dialog. */
+.user-layout, .rental-preview, .rental-popover {
+  --el-color-primary: #c5342f;
+  --el-color-primary-dark-2: #a32623;
+  --el-color-primary-light-3: #d7625e;
+  --el-color-primary-light-5: #e49b98;
+  --el-color-primary-light-7: #f0c6c3;
+  --el-color-primary-light-8: #f6deda;
+  --el-color-primary-light-9: #fff0ed;
+  --rental-text: #3d2929;
+  --rental-muted: #786565;
+  --rental-border: #efdfda;
+  --rental-soft: #fff0eb;
+  --rental-surface: #fffaf7;
+  --rental-tint: #f8ded4;
+  --el-text-color-primary: var(--rental-text);
+  --el-text-color-regular: #675858;
+  --el-border-color: var(--rental-border);
+  --el-border-color-light: #f3e8e3;
+  color: var(--rental-text);
+}
+.user-layout { background: var(--rental-surface); }
+.user-layout .nav-menu { --el-menu-active-color: var(--el-color-primary); }
+.user-layout .price,.user-layout .eyebrow { color: var(--el-color-primary); }
+.user-layout .muted { color: var(--rental-muted); }
+.user-layout .item-placeholder { background: var(--rental-soft); color: var(--el-color-primary); }
+.user-layout .el-button,.rental-preview .el-button { transition:background-color .18s,border-color .18s,box-shadow .18s; }
+.user-layout .el-button--primary:hover { box-shadow:0 5px 14px #c5342f24; }
+.user-layout a:focus-visible,.user-layout button:focus-visible,.rental-preview a:focus-visible { outline:3px solid #c5342f;outline-offset:3px; }
+.active-filters { display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:18px;font-size:12px;color:var(--rental-muted); }
+.active-filters .el-tag { max-width:100%; }
+.active-filters .el-tag__content { overflow:hidden;text-overflow:ellipsis; }
+@media (prefers-reduced-motion: reduce) {
+  .user-layout *, .rental-preview *, .user-layout *::before, .user-layout *::after {
+    animation:none !important;transition:none !important;scroll-behavior:auto !important;
+  }
+}

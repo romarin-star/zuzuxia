@@ -23,7 +23,7 @@ const form = reactive({
 const rules = {
   username: [
     { required: true, message: '请输入用户名', trigger: 'blur' },
-    { min: 3, max: 20, message: '用户名长度 3-20 位', trigger: 'blur' }
+    { min: 4, max: 50, message: '用户名长度 4-50 位', trigger: 'blur' }
   ],
   password: [
     { required: true, message: '请输入密码', trigger: 'blur' },
@@ -133,7 +133,7 @@ function switchMode() {
       <el-alert type="info" :closable="false" class="demo-tip">
         <div>演示账号（需先导入 docs/db/data.sql）：</div>
         <div>管理员 <code>admin / admin123</code></div>
-        <div>普通用户 <code>wujiahao / 123456</code></div>
+        <div>普通用户 <code>demo01 / 123456</code></div>
       </el-alert>
     </el-card>
   </div>
