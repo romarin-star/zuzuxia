@@ -64,7 +64,7 @@ if ($fresh) {
     $config = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
     $DatabasePort = [int]$config.port
 }
-if (!(Assert-Owned $DatabasePort $dataPath)) {
+if (!(Assert-Owned $DatabasePort $mysqlConfigPath)) {
     $mysqlArguments = "--defaults-file=`"$mysqlConfigPath`""
     Start-Process -FilePath $mysqld -ArgumentList $mysqlArguments -WorkingDirectory $runtime -WindowStyle Hidden -RedirectStandardOutput (Join-Path $runtime 'mysql.out.log') -RedirectStandardError (Join-Path $runtime 'mysql.err.log') | Out-Null
     Wait-Port $DatabasePort

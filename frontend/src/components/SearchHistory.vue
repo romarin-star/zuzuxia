@@ -10,5 +10,39 @@ defineEmits(['select', 'clear'])
   </div>
 </template>
 <style scoped>
-.search-history{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:14px 0 4px;font-size:12px;color:var(--rental-muted)}.search-history button{font:inherit;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:1px solid var(--rental-border);border-radius:16px;padding:5px 12px;background:var(--rental-surface);color:var(--rental-text);cursor:pointer}.search-history button:hover{color:var(--el-color-primary);border-color:var(--el-color-primary)}.search-history .history-clear{border:0;background:transparent;color:var(--rental-muted)}
+.search-history {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0 4px;
+  font-size: 12px;
+  color: var(--grover-subtle, #8a8a8a);
+}
+
+.search-history button {
+  font: inherit;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border: 1px solid var(--grover-border, #e7e7e7);
+  border-radius: 999px;
+  padding: 4px 12px;
+  background: #fff;
+  color: var(--grover-ink, #282828);
+  cursor: pointer;
+  transition: border-color 0.12s, color 0.12s;
+}
+
+.search-history button:hover {
+  color: #fe1251;
+  border-color: #fe1251;
+}
+
+.search-history .history-clear {
+  border: 0;
+  background: transparent;
+  color: var(--grover-subtle, #8a8a8a);
+}
 </style>

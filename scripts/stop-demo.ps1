@@ -12,7 +12,7 @@ if(Test-Path -LiteralPath $configPath){
     $listener=Get-NetTCPConnection -State Listen -LocalPort $config.port -ErrorAction SilentlyContinue | Select-Object -First 1
     if($listener){
         $process=Get-CimInstance Win32_Process -Filter "ProcessId=$($listener.OwningProcess)"
-        if($process.CommandLine -and $process.CommandLine.Contains((Join-Path $runtime 'mysql-data'))){
+        if($process.CommandLine -and $process.CommandLine.Contains((Join-Path $runtime 'mysql-demo.ini'))){
             $previous=$env:MYSQL_PWD
             try{$env:MYSQL_PWD=$config.rootPassword;& (Join-Path $MySqlHome 'bin\mysqladmin.exe') '--host=127.0.0.1' "--port=$($config.port)" '--user=root' shutdown;if($LASTEXITCODE -ne 0){throw 'Database shutdown failed.'}}finally{$env:MYSQL_PWD=$previous}
         }else{Write-Warning 'Skipped unrelated database process.'}

@@ -1,6 +1,7 @@
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
 import router from '@/router'
+import { backendDown } from '@/utils/backendHealth'
 
 /**
  * 全局唯一的 axios 实例。
@@ -39,6 +40,7 @@ request.interceptors.response.use(
     }
 
     if (res.code === 200) {
+      backendDown.value = false
       return res.data
     }
 
@@ -57,13 +59,26 @@ request.interceptors.response.use(
       return Promise.reject(error)
     }
 
-    const msg = error.code === 'ECONNABORTED'
-      ? '请求超时，请检查后端服务是否已启动'
-      : error.message || '网络异常'
+    const msg = describeNetworkError(error)
+    if (!error.response || [502, 503, 504].includes(error.response.status)) backendDown.value = true
     if (!error.config?.silent) ElMessage.error(msg)
     return Promise.reject(error)
   }
 )
+
+
+/** 把 axios 的英文报错换成能直接照做的中文提示 */
+function describeNetworkError(error) {
+  const status = error.response?.status
+  if (error.code === 'ECONNABORTED') return '请求超时：后端响应太慢，确认服务没卡住'
+  if (!error.response) return '连不上后端服务：先启动后端（双击「启动租租侠.bat」），再刷新页面'
+  if (status === 502 || status === 503 || status === 504) {
+    return `${status}：后端没在运行或正在重启。启动后端后刷新本页`
+  }
+  if (status === 500) return '后端内部报错（500），请看后端日志里的具体异常'
+  if (status === 404) return '接口不存在（404）：前端与后端版本可能不一致'
+  return error.message || '网络异常'
+}
 
 let redirecting = false
 

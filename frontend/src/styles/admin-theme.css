@@ -1,0 +1,310 @@
+/* ============================================================
+   租租侠 · 管理后台主题
+   与前台共用一套变量：同字体、同主色、同圆角与留白节奏
+   ============================================================ */
+
+.admin-layout {
+  --brand: #fe1251;
+  --brand-deep: #cf0d40;
+  --brand-soft: #fff0f4;
+  --ink: #333333;
+  --ink-strong: #1d1d1d;
+  --muted: #6b6b6b;
+  --subtle: #8f8f8f;
+  --line: #f1f1f1;
+  --line-strong: #e2e2e2;
+  --surface: #f7f7f7;
+  --radius-card: 16px;
+  --radius-pill: 999px;
+  --font-ui: 'InterLocal', 'Inter', 'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif;
+  --font-display: 'InterLocal', 'Inter', 'Noto Sans SC Black', 'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif;
+
+  --el-color-primary: #fe1251;
+  --el-color-primary-dark-2: #cf0d40;
+  --el-color-primary-light-3: #fe4d7c;
+  --el-color-primary-light-5: #ff85a6;
+  --el-color-primary-light-7: #ffb8cc;
+  --el-color-primary-light-8: #ffd6e2;
+  --el-color-primary-light-9: #fff0f4;
+  --el-text-color-primary: #333;
+  --el-text-color-regular: #6b6b6b;
+  --el-text-color-secondary: #8f8f8f;
+  --el-border-color: #e2e2e2;
+  --el-border-color-light: #f1f1f1;
+  --el-border-color-lighter: #f4f4f4;
+  --el-border-radius-base: 10px;
+  --el-font-family: var(--font-ui);
+  --el-fill-color-light: #f7f7f7;
+
+  font-family: var(--font-ui);
+  color: var(--ink);
+}
+
+.admin-layout .el-button {
+  border-radius: var(--radius-pill);
+  font-weight: 600;
+}
+
+.admin-layout .el-button--primary {
+  --el-button-bg-color: var(--brand);
+  --el-button-border-color: var(--brand);
+  --el-button-hover-bg-color: var(--brand-deep);
+  --el-button-hover-border-color: var(--brand-deep);
+}
+
+.admin-layout .el-button.is-link {
+  border-radius: 6px;
+  font-weight: 600;
+}
+
+.admin-layout .el-input__wrapper,
+.admin-layout .el-textarea__inner,
+.admin-layout .el-select__wrapper {
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px var(--line-strong) inset;
+}
+
+.admin-layout .el-input__wrapper.is-focus,
+.admin-layout .el-select__wrapper.is-focused {
+  box-shadow: 0 0 0 1.5px var(--ink) inset;
+}
+
+.admin-layout .el-card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  box-shadow: none;
+}
+
+.admin-layout .el-card__body {
+  padding: 22px 24px;
+}
+
+/* 表格 */
+.admin-layout .el-table {
+  --el-table-border-color: var(--line);
+  --el-table-header-bg-color: #fafafa;
+  --el-table-header-text-color: #8f8f8f;
+  --el-table-row-hover-bg-color: #fafafa;
+  font-size: 14px;
+}
+
+.admin-layout .el-table th.el-table__cell {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.admin-layout .el-table .cell {
+  line-height: 1.5;
+}
+
+/* 分页 */
+.admin-layout .el-pagination {
+  margin-top: 18px;
+  --el-pagination-button-bg-color: #fff;
+  font-weight: 600;
+}
+
+.admin-layout .el-pagination .btn-prev,
+.admin-layout .el-pagination .btn-next,
+.admin-layout .el-pagination .el-pager li {
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  margin: 0 2px;
+}
+
+.admin-layout .el-pagination .el-pager li.is-active {
+  background: var(--ink-strong);
+  border-color: var(--ink-strong);
+  color: #fff;
+}
+
+/* 弹窗 */
+.admin-layout .el-dialog {
+  border-radius: 20px;
+  padding: 4px;
+}
+
+.admin-layout .el-dialog__title {
+  font-family: var(--font-display);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+/* 页面标题 */
+.admin-layout h1 {
+  font-family: var(--font-display);
+  font-size: 30px;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.03em;
+  margin: 0 0 6px;
+  color: var(--ink);
+}
+
+.admin-layout .muted {
+  color: var(--muted);
+  font-size: 14px;
+  margin: 0 0 22px;
+}
+
+/* 概览卡片 */
+.admin-layout .stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 14px;
+}
+
+.admin-layout .stats-grid .el-card__body {
+  padding: 20px 22px;
+}
+
+.admin-layout .stats-grid .muted {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--subtle);
+}
+
+.admin-layout .stats-grid h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 30px;
+  font-weight: 900;
+  letter-spacing: -0.03em;
+  color: var(--brand);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 工具条 */
+.admin-layout .toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+
+.admin-layout .toolbar .el-input {
+  max-width: 320px;
+}
+
+.admin-layout .section-gap {
+  margin-top: 18px;
+}
+
+.admin-layout .section-gap h2 {
+  margin: 0 0 14px;
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+/* 状态标签：与前台一致的药丸形 */
+.admin-layout .status-tag {
+  border-radius: var(--radius-pill);
+  font-weight: 600;
+  padding: 0 10px;
+}
+
+/* 状态标签：与前台一致的药丸形 */
+.admin-layout .status-tag {
+  border-radius: var(--radius-pill);
+  font-weight: 600;
+  padding: 0 10px;
+}
+
+/* 订单状态分布：条形占比，避免双列表格跨屏 */
+.admin-layout .status-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 620px;
+}
+
+.admin-layout .status-bar {
+  display: grid;
+  grid-template-columns: 96px 1fr 40px;
+  align-items: center;
+  gap: 12px;
+  font-size: 13.5px;
+  color: var(--ink);
+}
+
+.admin-layout .status-bar-label {
+  font-weight: 600;
+}
+
+.admin-layout .status-bar-track {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.admin-layout .status-bar-track i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--brand);
+}
+
+.admin-layout .status-bar-count {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--brand);
+  text-align: right;
+}
+
+.admin-layout .status-filter {
+  width: 150px;
+}
+
+/* 订单状态分布：条形占比，避免双列表格跨屏 */
+.admin-layout .status-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 620px;
+}
+
+.admin-layout .status-bar {
+  display: grid;
+  grid-template-columns: 96px 1fr 40px;
+  align-items: center;
+  gap: 12px;
+  font-size: 13.5px;
+  color: var(--ink);
+}
+
+.admin-layout .status-bar-label {
+  font-weight: 600;
+}
+
+.admin-layout .status-bar-track {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.admin-layout .status-bar-track i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--brand);
+}
+
+.admin-layout .status-bar-count {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--brand);
+  text-align: right;
+}
+
+.admin-layout .status-filter {
+  width: 150px;
+}

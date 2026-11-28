@@ -2,16 +2,22 @@
 .env
 .env.*
 !.env.example
+!**/.env.example
 **/application-local.yml
 .demo-runtime/
 **/uploads/
 **/*.log
 
-# Dependencies and generated builds
+# Dependencies, builds, and local design/debug artifacts
 **/node_modules/
 **/target/
 **/dist/
 **/coverage/
+.lsf/
+.workbuddy/
+frontend/ref/
+frontend/assets-plan.json
+frontend/map-preview.html
 
 # Local tooling and operating system files
 .idea/

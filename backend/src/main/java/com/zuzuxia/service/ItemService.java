@@ -43,9 +43,10 @@ public class ItemService {
             require(db.count("select count(*) from orders where item_id=? and status in ('RESERVED','RENTING','RETURNING')",itemId)==0,ITEM_HAS_ACTIVE_ORDER);
         }
         long category=id(b.get("categoryId"));var cat=db.one("select id,status from category where id=? for update",category);require(cat!=null&&"ENABLED".equals(cat.get("status")),PARAM_ERROR);
-        Object[] fields={category,text(b,"title",1,100),text(b,"description",0,10000),text(b,"location",0,100),money(b.get("dailyPrice"),false),money(b.getOrDefault("deposit",0),true),text(b,"coverImage",0,255)};
-        if(itemId==null){var a=new ArrayList<>(Arrays.asList(fields));a.add(owner);itemId=db.insert("insert into item(category_id,title,description,location,daily_price,deposit,cover_image,owner_id) values(?,?,?,?,?,?,?,?)",a.toArray());}
-        else {var a=new ArrayList<>(Arrays.asList(fields));a.add(itemId);db.update("update item set category_id=?,title=?,description=?,location=?,daily_price=?,deposit=?,cover_image=? where id=?",a.toArray());}
+        Object latitude=coord(b.get("latitude"),-90,90),longitude=coord(b.get("longitude"),-180,180);
+        Object[] fields={category,text(b,"title",1,100),text(b,"description",0,10000),text(b,"location",0,100),money(b.get("dailyPrice"),false),money(b.getOrDefault("deposit",0),true),text(b,"coverImage",0,255),text(b,"address",0,200),latitude,longitude};
+        if(itemId==null){var a=new ArrayList<>(Arrays.asList(fields));a.add(owner);itemId=db.insert("insert into item(category_id,title,description,location,daily_price,deposit,cover_image,address,latitude,longitude,owner_id) values(?,?,?,?,?,?,?,?,?,?,?)",a.toArray());}
+        else {var a=new ArrayList<>(Arrays.asList(fields));a.add(itemId);db.update("update item set category_id=?,title=?,description=?,location=?,daily_price=?,deposit=?,cover_image=?,address=?,latitude=?,longitude=? where id=?",a.toArray());}
         if(b.containsKey("images")){
             require(b.get("images") instanceof List<?>,PARAM_ERROR);var images=(List<?>)b.get("images");require(images.size()<=12,PARAM_ERROR);
             db.update("delete from item_image where item_id=?",itemId);
@@ -58,6 +59,15 @@ public class ItemService {
         }
         return get(itemId);
     }
+
+    private static Object coord(Object value, double min, double max) {
+        if (value == null || String.valueOf(value).isBlank()) return null;
+        double d;
+        try { d = Double.parseDouble(String.valueOf(value)); } catch (NumberFormatException e) { require(false, PARAM_ERROR); return null; }
+        require(Double.isFinite(d) && d >= min && d <= max, PARAM_ERROR);
+        return Math.round(d * 1e7) / 1e7;
+    }
+
     @Transactional public void delete(long id){own(id);db.one("select id from item where id=? for update",id);require(db.count("select count(*) from orders where item_id=? and status in ('PENDING','RESERVED','RENTING','RETURNING')",id)==0,ITEM_HAS_ACTIVE_ORDER);require(db.count("select count(*) from orders where item_id=?",id)==0,CONFLICT);db.update("delete from favorite where item_id=?",id);db.update("delete from item_image where item_id=?",id);db.update("delete from item_available_period where item_id=?",id);db.update("delete from item where id=?",id);}
     public void shelf(long id,boolean on){own(id);require(db.update("update item set status=? where id=? and owner_id=? and status<>'DELISTED'",on?"ON_SHELF":"OFF_SHELF",id,UserContext.requireUserId())==1,FORBIDDEN);}
     public List<Map<String,Object>> periods(long id){get(id);return db.rows("select * from item_available_period where item_id=? order by start_date",id);}

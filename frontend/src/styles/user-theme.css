@@ -1,37 +1,242 @@
-/* Limited to the public user interface and its teleported quick-preview dialog. */
-.user-layout, .rental-preview, .rental-popover {
-  --el-color-primary: #c5342f;
-  --el-color-primary-dark-2: #a32623;
-  --el-color-primary-light-3: #d7625e;
-  --el-color-primary-light-5: #e49b98;
-  --el-color-primary-light-7: #f0c6c3;
-  --el-color-primary-light-8: #f6deda;
-  --el-color-primary-light-9: #fff0ed;
-  --rental-text: #3d2929;
-  --rental-muted: #786565;
-  --rental-border: #efdfda;
-  --rental-soft: #fff0eb;
-  --rental-surface: #fffaf7;
-  --rental-tint: #f8ded4;
-  --el-text-color-primary: var(--rental-text);
-  --el-text-color-regular: #675858;
-  --el-border-color: var(--rental-border);
-  --el-border-color-light: #f3e8e3;
-  color: var(--rental-text);
+/* ============================================================
+   租租侠 · 前台视觉系统
+   版式与控件尺寸取自参考站实测（内容宽 1296 / 卡片 255×409 / 圆角 16）
+   配色、字体、插画与文案为租租侠自有。
+   ============================================================ */
+
+@font-face {
+  font-family: 'InterLocal';
+  src: url('../assets/fonts/inter-latin.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
 }
-.user-layout { background: var(--rental-surface); }
-.user-layout .nav-menu { --el-menu-active-color: var(--el-color-primary); }
-.user-layout .price,.user-layout .eyebrow { color: var(--el-color-primary); }
-.user-layout .muted { color: var(--rental-muted); }
-.user-layout .item-placeholder { background: var(--rental-soft); color: var(--el-color-primary); }
-.user-layout .el-button,.rental-preview .el-button { transition:background-color .18s,border-color .18s,box-shadow .18s; }
-.user-layout .el-button--primary:hover { box-shadow:0 5px 14px #c5342f24; }
-.user-layout a:focus-visible,.user-layout button:focus-visible,.rental-preview a:focus-visible { outline:3px solid #c5342f;outline-offset:3px; }
-.active-filters { display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:18px;font-size:12px;color:var(--rental-muted); }
-.active-filters .el-tag { max-width:100%; }
-.active-filters .el-tag__content { overflow:hidden;text-overflow:ellipsis; }
+
+.user-layout,
+.rental-preview,
+.rental-popover,
+.login-page {
+  /* 品牌 */
+  --brand: #fe1251;
+  --brand-deep: #cf0d40;
+  --brand-soft: #fff0f4;
+  --brand-line: #ffd3de;
+
+  /* 中性 */
+  --ink: #333333;
+  --ink-strong: #1d1d1d;
+  --muted: #6b6b6b;
+  --subtle: #8f8f8f;
+  --line: #f1f1f1;
+  --line-strong: #e2e2e2;
+  --surface: #f7f7f7;
+  --surface-2: #fbfbfb;
+
+  /* 兼容既有页面的旧变量名 */
+  --grover-pink: var(--brand);
+  --grover-pink-dark: var(--brand-deep);
+  --grover-pink-soft: var(--brand-soft);
+  --grover-pink-border: var(--brand-line);
+  --grover-ink: var(--ink);
+  --grover-ink-strong: var(--ink-strong);
+  --grover-muted: var(--muted);
+  --grover-subtle: var(--subtle);
+  --grover-surface: var(--surface);
+  --grover-surface-alt: var(--surface-2);
+  --grover-border: var(--line-strong);
+  --grover-border-light: var(--line);
+
+  /* 尺寸 */
+  --shell: 1440px;
+  --gutter: 72px;
+  --radius-card: 16px;
+  --radius-block: 24px;
+  --radius-pill: 999px;
+
+  /* 字体 */
+  --font-ui: 'InterLocal', 'Inter', 'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif;
+  --font-display: 'InterLocal', 'Inter', 'Noto Sans SC Black', 'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif;
+
+  /* Element Plus 映射 */
+  --el-color-primary: #fe1251;
+  --el-color-primary-dark-2: #cf0d40;
+  --el-color-primary-light-3: #fe4d7c;
+  --el-color-primary-light-5: #ff85a6;
+  --el-color-primary-light-7: #ffb8cc;
+  --el-color-primary-light-8: #ffd6e2;
+  --el-color-primary-light-9: #fff0f4;
+  --el-text-color-primary: var(--ink);
+  --el-text-color-regular: var(--muted);
+  --el-text-color-secondary: var(--subtle);
+  --el-border-color: var(--line-strong);
+  --el-border-color-light: var(--line);
+  --el-border-color-lighter: #f4f4f4;
+  --el-border-radius-base: 10px;
+  --el-font-family: var(--font-ui);
+
+  color: var(--ink);
+  font-family: var(--font-ui);
+}
+
+.shell {
+  width: 100%;
+  max-width: var(--shell);
+  margin-inline: auto;
+  padding-inline: var(--gutter);
+}
+
+/* 通用按钮：黑/粉实心药丸、白底描边药丸 */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 24px;
+  border-radius: var(--radius-pill);
+  border: 2px solid transparent;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+  white-space: nowrap;
+}
+
+.pill--dark {
+  background: var(--ink-strong);
+  color: #fff;
+}
+
+.pill--dark:hover {
+  background: #000;
+}
+
+.pill--brand {
+  background: var(--brand);
+  color: #fff;
+}
+
+.pill--brand:hover {
+  background: var(--brand-deep);
+}
+
+.pill--ghost {
+  background: #fff;
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
+.pill--ghost:hover {
+  background: var(--ink-strong);
+  border-color: var(--ink-strong);
+  color: #fff;
+}
+
+.pill--sm {
+  height: 38px;
+  padding: 0 18px;
+  font-size: 13px;
+}
+
+/* Element Plus 适配 */
+.user-layout .el-button,
+.rental-preview .el-button,
+.login-page .el-button {
+  border-radius: var(--radius-pill);
+  font-weight: 600;
+  font-family: var(--font-ui);
+  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+}
+
+.user-layout .el-button--primary,
+.rental-preview .el-button--primary,
+.login-page .el-button--primary {
+  --el-button-bg-color: var(--brand);
+  --el-button-border-color: var(--brand);
+  --el-button-hover-bg-color: var(--brand-deep);
+  --el-button-hover-border-color: var(--brand-deep);
+  --el-button-active-bg-color: #b80838;
+  --el-button-active-border-color: #b80838;
+}
+
+.user-layout .el-button.is-link {
+  border-radius: 6px;
+}
+
+.user-layout .el-card,
+.login-page .el-card {
+  border-color: var(--line);
+  border-radius: 20px;
+  box-shadow: none;
+}
+
+.rental-preview.el-dialog {
+  border-radius: 22px;
+  overflow: hidden;
+}
+
+.user-layout .el-tag--primary {
+  --el-tag-bg-color: var(--brand-soft);
+  --el-tag-border-color: var(--brand-line);
+  --el-tag-text-color: var(--brand);
+}
+
+.user-layout .price,
+.user-layout .eyebrow {
+  color: var(--brand);
+}
+
+.user-layout .muted {
+  color: var(--muted);
+}
+
+.active-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.active-filters .el-tag {
+  max-width: 100%;
+  border-radius: var(--radius-pill);
+}
+
+.active-filters .el-tag__content {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 1180px) {
+  .user-layout,
+  .rental-preview,
+  .rental-popover,
+  .login-page {
+    --gutter: 32px;
+  }
+}
+
+@media (max-width: 640px) {
+  .user-layout,
+  .rental-preview,
+  .rental-popover,
+  .login-page {
+    --gutter: 18px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .user-layout *, .rental-preview *, .user-layout *::before, .user-layout *::after {
-    animation:none !important;transition:none !important;scroll-behavior:auto !important;
+  .user-layout *,
+  .rental-preview *,
+  .user-layout *::before,
+  .user-layout *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
   }
 }

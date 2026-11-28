@@ -100,11 +100,11 @@ onMounted(check)
         前后端可据此并行开发。
       </el-alert>
       <el-descriptions :column="2" border size="small">
-        <el-descriptions-item label="物品大厅 / 详情">前端 A：物品大厅与详情</el-descriptions-item>
-        <el-descriptions-item label="发布 / 订单 / 钱包 / 个人中心">前端 B：发布、订单与个人中心</el-descriptions-item>
-        <el-descriptions-item label="用户 / 物品 / 分类接口">后端 A：用户、物品与分类接口</el-descriptions-item>
-        <el-descriptions-item label="订单 / 评价 / 状态机">后端 B：订单、评价与状态机</el-descriptions-item>
-        <el-descriptions-item label="接口规范 / 底座 / 管理端">项目协调：接口规范与管理端</el-descriptions-item>
+        <el-descriptions-item label="物品大厅 / 详情">演示用户 02（前端A）</el-descriptions-item>
+        <el-descriptions-item label="发布 / 订单 / 钱包 / 个人中心">演示用户 03（前端B）</el-descriptions-item>
+        <el-descriptions-item label="用户 / 物品 / 分类接口">演示用户 04（后端A）</el-descriptions-item>
+        <el-descriptions-item label="订单 / 评价 / 状态机">演示用户 05（后端B）</el-descriptions-item>
+        <el-descriptions-item label="接口规范 / 底座 / 管理端">演示用户 01（组长）</el-descriptions-item>
         <el-descriptions-item label="演示账号">admin/admin123　其他用户/123456</el-descriptions-item>
       </el-descriptions>
     </el-card>
