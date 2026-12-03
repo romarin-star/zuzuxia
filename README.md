@@ -19,7 +19,7 @@
 
 ## 腾讯地图（可选）
 
-地图选点需要使用者自己的腾讯位置服务 Key。复制 `frontend/.env.example` 为 `frontend/.env.local`，填入 `VITE_TMAP_KEY`，并在腾讯位置服务控制台允许本地地址 `http://127.0.0.1:5173`。本机 `.env.local` 不提交到仓库。
+地图选点使用包内 `frontend/.env.local` 配置的腾讯位置服务 Key。它是浏览器端 Key，下载者可见；请在腾讯位置服务控制台将允许来源限制为 `http://127.0.0.1:5173` 和 `http://localhost:5173`。如需更换 Key，复制 `frontend/.env.example` 为 `frontend/.env.local` 并填入自己的 `VITE_TMAP_KEY`。
 
 ## 环境说明
 

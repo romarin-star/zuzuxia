@@ -9,4 +9,4 @@
 每台电脑的数据库和日志保存在自己的 %LOCALAPPDATA%\ZuzuxiaDemo 中。数据库不会从 GitHub 下载包带来；首次运行会在本机初始化。不要删除该目录，否则本机演示数据会丢失。
 
 演示账号：admin / admin123；demo01 / 123456；demo02 / 123456。
-地图选点需要自己的腾讯位置服务 Key，配置方式见 frontend/.env.example。
+地图选点已配置腾讯位置服务 Key。此浏览器端 Key 可见于下载包，请限制其允许来源为 http://127.0.0.1:5173 和 http://localhost:5173。
