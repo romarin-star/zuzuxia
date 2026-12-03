@@ -12,6 +12,10 @@ public class AdminController {
     @PutMapping("/users/{id}/status")public Result<?> ban(@PathVariable long id,@RequestParam boolean banned){admin.ban(id,banned);return Result.success();}
     @GetMapping("/items")public Result<?> items(@RequestParam Map<String,String>q){return Result.success(items.list(q,"admin"));}
     @PutMapping("/items/{id}/status")public Result<?> delist(@PathVariable long id,@RequestParam boolean delisted){admin.delist(id,delisted);return Result.success();}
+    @GetMapping("/item-audits")public Result<?> audits(@RequestParam Map<String,String>q){return Result.success(items.auditList(q));}
+    @PutMapping("/item-audits/{id}")public Result<?> audit(@PathVariable long id,@RequestParam boolean approved,@RequestParam(required=false) String reason){items.audit(id,approved,reason);return Result.success();}
+    @GetMapping("/realnames")public Result<?> realnames(@RequestParam Map<String,String>q){return Result.success(admin.realnames(q));}
+    @PutMapping("/realnames/{id}")public Result<?> auditRealname(@PathVariable long id,@RequestParam boolean approved,@RequestParam(required=false) String reason){admin.auditRealname(id,approved,reason);return Result.success();}
     @GetMapping("/orders")public Result<?> orders(@RequestParam Map<String,String>q){return Result.success(orders.list(q,true));}
     @PutMapping("/orders/{id}/deduct")public Result<?> deduct(@PathVariable long id,@RequestBody Map<String,Object>b){orders.deduct(id,b);return Result.success();}
     @GetMapping("/categories")public Result<?> categories(){return Result.success(admin.categories());}

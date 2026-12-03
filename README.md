@@ -1,30 +1,28 @@
 # 租租侠租赁平台
 
-**版本：v2.0**
+**版本：v2.1**
 
-闲置物品租赁平台，包含物品发布与检索、租赁订单、钱包、信用评价和管理后台。前端采用 Vue 3 + Vite，后端采用 Spring Boot，数据存储使用 MySQL。
+闲置物品租赁平台，包含物品发布与检索、地址管理、租赁订单、超时处理、通知、钱包、信用评价和管理后台。仓库包含 Vue 前端、Spring Boot 后端、MySQL 数据库脚本和界面商品图片。
 
-## 环境要求
+## 在 Windows 上下载运行
 
-- JDK 21
-- Node.js 18 或更高版本
-- MySQL 8.0
+1. 从 GitHub 下载 ZIP 并解压，或克隆本仓库。
+2. 安装 JDK 21、Node.js/npm 和 MySQL Server 8.0。MySQL 默认安装路径为 `C:\Program Files\MySQL\MySQL Server 8.0`；若安装在其他位置，需调整启动脚本中的 `MySqlHome`。
+3. 双击 `启动租租侠.bat`。首次启动需要联网下载依赖、构建后端并初始化演示数据库。
+4. 打开 <http://127.0.0.1:5173>。
 
-## 本地演示
+停止服务：双击 `停止租租侠.bat`。
 
-Windows 用户可双击 `启动租租侠.bat` 启动；也可运行 `scripts/start-demo.cmd`。停止服务请运行 `停止租租侠.bat` 或 `scripts/stop-demo.cmd`。首次启动需要网络下载依赖。
+首次启动会使用 `docs/db/schema.sql` 和 `docs/db/data.sql` 创建本机独立演示库。数据库文件和日志保存在 `%LOCALAPPDATA%\ZuzuxiaDemo`，不会随 GitHub 下载包自动携带；每台电脑首次运行都会初始化自己的演示数据。
 
-访问地址：<http://127.0.0.1:5173>
+演示账号：`admin / admin123`、`demo01 / 123456`、`demo02 / 123456`。示例用户资料已匿名化，手机号为空。
 
-演示账号：`admin / admin123`、`demo01 / 123456`、`demo02 / 123456`。示例资料已匿名化，手机号为空。
+## 腾讯地图（可选）
 
-## 手动启动
+地图选点需要使用者自己的腾讯位置服务 Key。复制 `frontend/.env.example` 为 `frontend/.env.local`，填入 `VITE_TMAP_KEY`，并在腾讯位置服务控制台允许本地地址 `http://127.0.0.1:5173`。本机 `.env.local` 不提交到仓库。
 
-1. 创建 MySQL 数据库并导入 `docs/db/schema.sql` 与 `docs/db/data.sql`。
-2. 按需设置环境变量 `MYSQL_USERNAME`、`MYSQL_PASSWORD` 和 `JWT_SECRET`，或使用 `backend/src/main/resources/application-local.yml.example` 创建本地配置。
-3. 在 `backend` 目录运行 `mvnw.cmd spring-boot:run`。
-4. 在 `frontend` 目录运行 `npm install` 和 `npm run dev`。
+## 环境说明
 
-## 隐私与配置
+启动脚本面向 Windows 本地演示环境，服务绑定本机地址，不会自动把网站部署到公网。仓库也可手动启动：后端在 `backend` 使用 `mvnw.cmd spring-boot:run`，前端在 `frontend` 运行 `npm ci` 和 `npm run dev`；手动启动前需自行创建数据库并设置 `MYSQL_USERNAME`、`MYSQL_PASSWORD`、`JWT_SECRET`。
 
-仓库忽略本地数据库、环境配置、上传文件、日志、依赖、构建产物和设计调试资料。部署时请使用独立的数据库凭据和强随机 JWT 密钥，不要提交个人数据或本地密钥。
+本仓库不包含本地数据库文件、私有密钥、依赖目录和构建产物；商品图片资源位于 `frontend/src/assets/`。

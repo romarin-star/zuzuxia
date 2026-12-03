@@ -73,11 +73,7 @@ function switchMode() {
     <el-card class="login-card" shadow="never">
       <div class="brand">
         <div class="brand-ring">
-          <svg viewBox="0 0 40 40" width="38" height="38" fill="none" aria-hidden="true">
-            <path d="M30.5 12.4A12.6 12.6 0 0 0 8.4 18.6" stroke="#fe1251" stroke-width="5.4" stroke-linecap="round" />
-            <path d="M9.5 27.6a12.6 12.6 0 0 0 22.1-6.2" stroke="#fe1251" stroke-width="5.4" stroke-linecap="round" />
-            <circle cx="31.6" cy="17.4" r="2.9" fill="#fe1251" />
-          </svg>
+          <img src="/logo-192.png" width="38" height="38" alt="" />
         </div>
         <div>
           <div class="brand-title">租租侠</div>

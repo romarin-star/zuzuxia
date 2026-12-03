@@ -1,9 +1,12 @@
-租租侠课程演示版运行说明
+租租侠 v2.1 本地演示说明
 
-启动：双击“启动租租侠.bat”，首次运行会下载前后端依赖并初始化独立演示数据库，请保持网络连接并等待完成。
+环境：Windows、JDK 21、Node.js/npm、MySQL Server 8.0（默认路径：C:\Program Files\MySQL\MySQL Server 8.0）。首次启动需要联网下载依赖并构建后端。
+
+启动：双击“启动租租侠.bat”。首次启动会用 docs/db/schema.sql 和 docs/db/data.sql 初始化独立演示数据库。
 访问：http://127.0.0.1:5173
-停止：双击“停止租租侠.bat”。数据库数据会保留在 .demo-runtime 中。
+停止：双击“停止租租侠.bat”。
 
-运行环境：Windows、Node.js/npm、JDK 21、MySQL Server 8.0。
-默认演示账号：admin / admin123；普通用户：demo01 / 123456、demo02 / 123456。
-日志与演示数据库位于用户本地 AppData\Local\ZuzuxiaDemo。不要删除该目录，否则本地演示数据会丢失。
+每台电脑的数据库和日志保存在自己的 %LOCALAPPDATA%\ZuzuxiaDemo 中。数据库不会从 GitHub 下载包带来；首次运行会在本机初始化。不要删除该目录，否则本机演示数据会丢失。
+
+演示账号：admin / admin123；demo01 / 123456；demo02 / 123456。
+地图选点需要自己的腾讯位置服务 Key，配置方式见 frontend/.env.example。

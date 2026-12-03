@@ -165,3 +165,11 @@ a:focus-visible {
     width: 100%;
   }
 }
+
+
+/* ── 订单状态四档色调（覆盖 el-tag 默认色，避免和品牌粉撞色） ── */
+.el-tag.tone-amber { background: #fff7e6; color: #d46b08; border-color: #ffd591; }
+.el-tag.tone-blue  { background: #e6f4ff; color: #1677ff; border-color: #91caff; }
+.el-tag.tone-red   { background: #fff1f0; color: #cf1322; border-color: #ffa39e; }
+.el-tag.tone-green { background: #f6ffed; color: #389e0d; border-color: #b7eb8f; }
+.el-tag.tone-gray  { background: #f5f5f5; color: #8c8c8c; border-color: #e0e0e0; }

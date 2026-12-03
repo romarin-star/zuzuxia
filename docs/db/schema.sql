@@ -30,7 +30,12 @@ CREATE TABLE `user` (
     `avatar`         VARCHAR(255)  DEFAULT NULL            COMMENT '头像 URL',
     `role`           VARCHAR(20)   NOT NULL DEFAULT 'USER'   COMMENT '角色：USER/ADMIN',
     `status`         VARCHAR(20)   NOT NULL DEFAULT 'NORMAL' COMMENT '状态：NORMAL/BANNED',
-    `credit_score`   INT           NOT NULL DEFAULT 100    COMMENT '信用分，初始 100',
+    `credit_score`   INT           NOT NULL DEFAULT 80     COMMENT '信用分 0-100，初始 80',
+    `real_name`      VARCHAR(30)   DEFAULT NULL            COMMENT '实名姓名',
+    `id_card`        VARCHAR(40)   DEFAULT NULL            COMMENT '证件号（接口输出脱敏）',
+    `realname_status` VARCHAR(20)  NOT NULL DEFAULT 'NONE'  COMMENT 'NONE/PENDING/APPROVED/REJECTED',
+    `realname_reason` VARCHAR(255) DEFAULT NULL            COMMENT '实名驳回理由',
+    `realname_at`    DATETIME      DEFAULT NULL            COMMENT '实名审核时间',
     `balance`        DECIMAL(10,2) NOT NULL DEFAULT 0.00   COMMENT '可用余额',
     `frozen_balance` DECIMAL(10,2) NOT NULL DEFAULT 0.00   COMMENT '冻结余额（押金）',
     `created_at`     DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
@@ -131,13 +136,19 @@ CREATE TABLE `orders` (
     `deposit_amount` DECIMAL(10,2) NOT NULL                COMMENT '押金快照',
     `total_amount`   DECIMAL(10,2) NOT NULL                COMMENT '合计 = rent_amount + deposit_amount',
     `status`         VARCHAR(20)   NOT NULL DEFAULT 'PENDING'
-                     COMMENT 'PENDING/REJECTED/CANCELLED/RESERVED/RENTING/RETURNING/FINISHED',
+                     COMMENT 'PENDING/REJECTED/CANCELLED/RESERVED/PAID/RENTING/RETURNING/FINISHED/OVERDUE/DISPUTED',
     `apply_remark`   VARCHAR(255)  DEFAULT NULL            COMMENT '申请留言',
     `reject_reason`  VARCHAR(255)  DEFAULT NULL            COMMENT '拒绝原因',
+    `cancel_reason`  VARCHAR(255)  DEFAULT NULL            COMMENT '取消原因',
+    `dispute_reason` VARCHAR(255)  DEFAULT NULL            COMMENT '争议/损坏说明',
+    `finish_remark`  VARCHAR(255)  DEFAULT NULL            COMMENT '完成说明（自动验收等）',
     `created_at`     DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '提交申请时间',
-    `confirmed_at`   DATETIME      DEFAULT NULL            COMMENT '出租人同意时间',
-    `picked_at`      DATETIME      DEFAULT NULL            COMMENT '确认取件时间',
-    `returned_at`    DATETIME      DEFAULT NULL            COMMENT '发起归还时间',
+    `confirmed_at`   DATETIME      DEFAULT NULL            COMMENT '出租人同意时间（押金冻结）',
+    `paid_at`        DATETIME      DEFAULT NULL            COMMENT '支付时间（进入待交付）',
+    `picked_at`      DATETIME      DEFAULT NULL            COMMENT '确认取件时间（进入租赁中）',
+    `returned_at`    DATETIME      DEFAULT NULL            COMMENT '发起归还时间（进入待验收）',
+    `dispute_at`     DATETIME      DEFAULT NULL            COMMENT '进入争议时间',
+    `overdue_at`     DATETIME      DEFAULT NULL            COMMENT '转为逾期时间',
     `finished_at`    DATETIME      DEFAULT NULL            COMMENT '完成时间',
     `cancelled_at`   DATETIME      DEFAULT NULL            COMMENT '取消/拒绝时间',
     PRIMARY KEY (`id`),
@@ -203,3 +214,16 @@ CREATE TABLE `favorite` (
 -- ============================================================
 --  建表完成，共 9 张表
 -- ============================================================
+
+-- 常用取件地址（发布闲置时可直接选，也可存当前选点）
+create table if not exists user_address (
+  id bigint primary key auto_increment,
+  user_id bigint not null,
+  label varchar(32) default '常用地址',
+  address varchar(200) not null,
+  location varchar(100) default null,
+  latitude decimal(10,7) default null,
+  longitude decimal(10,7) default null,
+  created_at datetime default current_timestamp,
+  key idx_user (user_id)
+) engine=InnoDB default charset=utf8mb4;

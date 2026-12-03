@@ -36,7 +36,11 @@ public enum ResultCode {
     NOT_PERIOD_OWNER(1012, "该时段不属于你发布的物品"),
     REVIEW_ALREADY_EXISTS(1013, "你已经评价过该订单"),
     NO_PERMISSION_FOR_ORDER(1014, "你不是该订单的当事人"),
-    ITEM_HAS_ACTIVE_ORDER(1015, "物品有进行中的订单，无法删除");
+    ITEM_HAS_ACTIVE_ORDER(1015, "物品有进行中的订单，无法删除"),
+    CREDIT_RESTRICTED(1016, "信用分低于 60，暂时无法发布或申请"),
+    REALNAME_REQUIRED(1017, "请先完成实名认证"),
+    ITEM_NOT_APPROVED(1018, "物品尚未通过审核"),
+    AUDIT_PENDING(1019, "有内容正在审核中，请稍后再试");
 
     private final int code;
     private final String message;

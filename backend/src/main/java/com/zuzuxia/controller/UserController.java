@@ -13,5 +13,7 @@ public class UserController {
     @PutMapping("/user/profile") public Result<?> profile(@RequestBody Map<String,Object>b){users.profile(b);return Result.success();}
     @PutMapping("/user/password") public Result<?> password(@RequestBody Map<String,Object>b){users.password(b);return Result.success();}
     @GetMapping("/user/me/credit") public Result<?> credit(){return Result.success(users.credit(UserContext.requireUserId()));}
+    @GetMapping("/user/realname") public Result<?> realname(){return Result.success(users.realname());}
+    @PostMapping("/user/realname") public Result<?> submitRealname(@RequestBody Map<String,Object>b){return Result.success(users.submitRealname(b));}
     @GetMapping("/user/{id}/credit") public Result<?> credit(@PathVariable long id){return Result.success(users.credit(id));}
 }

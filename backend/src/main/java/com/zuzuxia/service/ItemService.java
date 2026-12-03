@@ -9,7 +9,13 @@ import static com.zuzuxia.common.ResultCode.*;
 
 @Service
 public class ItemService {
-    private final Database db;public ItemService(Database db){this.db=db;}
+    private final Database db;private final CreditService credit;private final UserService users;private final NotificationService notify;
+    /** 物品审核开关：课程演示可关掉，发布后直接上架 */
+    private final boolean auditEnabled;
+    public ItemService(Database db,CreditService credit,UserService users,NotificationService notify,
+                       @org.springframework.beans.factory.annotation.Value("${zuzuxia.item-audit:true}") boolean auditEnabled){
+        this.db=db;this.credit=credit;this.users=users;this.notify=notify;this.auditEnabled=auditEnabled;
+    }
     public List<Map<String,Object>> categories(){return db.rows("select * from category where status='ENABLED' order by sort,id");}
     public Map<String,Object> get(long id){var item=db.one("select i.*,u.nickname owner_nickname,c.name category_name from item i join user u on u.id=i.owner_id join category c on c.id=i.category_id where i.id=?",id);require(item!=null,ITEM_NOT_FOUND);return item;}
     public Map<String,Object> own(long id){var item=get(id);require(Objects.equals(item.get("ownerId"),UserContext.requireUserId()),FORBIDDEN);return item;}
@@ -36,7 +42,7 @@ public class ItemService {
         return db.page("i.*,c.name category_name,u.nickname owner_nickname",from,a,Integer.parseInt(q.getOrDefault("page","1")),Integer.parseInt(q.getOrDefault("size","12")),sort);
     }
     @Transactional public Map<String,Object> save(Long itemId,Map<String,Object>b){
-        long owner=UserContext.requireUserId();boolean creating=itemId==null;
+        long owner=UserContext.requireUserId();users.requireRealname(owner);credit.requireUsable(owner);boolean creating=itemId==null;
         if(!creating){
             db.one("select id from item where id=? for update",itemId);
             var merged=new LinkedHashMap<>(own(itemId));merged.putAll(b);b=merged;
@@ -57,6 +63,18 @@ public class ItemService {
             var periods=(List<?>)b.get("availablePeriods");require(periods.size()<=50,PARAM_ERROR);
             for(Object value:periods){require(value instanceof Map<?,?>,PARAM_ERROR);var p=(Map<?,?>)value;addPeriod(itemId,Map.of("startDate",String.valueOf(p.get("startDate")),"endDate",String.valueOf(p.get("endDate"))));}
         }
+        if(creating){
+            String initial=auditEnabled?"PENDING_REVIEW":"ON_SHELF";
+            db.update("update item set status=? where id=?",initial,itemId);
+            if(auditEnabled) notify.push(owner,"ITEM_AUDIT","物品已提交审核","「"+b.getOrDefault("title","物品")+"」已提交，管理员会在 24 小时内完成审核","ITEM",itemId);
+        } else {
+            String state=db.one("select status from item where id=?",itemId).get("status").toString();
+            // 被驳回的物品修改后自动重新送审
+            if("REJECTED_APPROVAL".equals(state)){
+                db.update("update item set status=?, audit_reason=null where id=?",auditEnabled?"PENDING_REVIEW":"ON_SHELF",itemId);
+                if(auditEnabled) notify.push(owner,"ITEM_AUDIT","物品已重新提交审核","修改后的物品已重新送审","ITEM",itemId);
+            }
+        }
         return get(itemId);
     }
 
@@ -66,6 +84,33 @@ public class ItemService {
         try { d = Double.parseDouble(String.valueOf(value)); } catch (NumberFormatException e) { require(false, PARAM_ERROR); return null; }
         require(Double.isFinite(d) && d >= min && d <= max, PARAM_ERROR);
         return Math.round(d * 1e7) / 1e7;
+    }
+
+    /** 后台：待审核物品列表 */
+    public Map<String,Object> auditList(Map<String,String>q){
+        var a=new ArrayList<Object>();
+        String where="from item i join user u on u.id=i.owner_id join category c on c.id=i.category_id where 1=1";
+        String status=q.getOrDefault("status","PENDING_REVIEW");
+        if(!"ALL".equals(status)){where+=" and i.status=?";a.add(status);}
+        if(q.containsKey("keyword")&&!q.get("keyword").isBlank()){where+=" and i.title like ?";a.add("%"+q.get("keyword")+"%");}
+        return db.page("i.*,u.nickname owner_nickname,c.name category_name",where,a,Integer.parseInt(q.getOrDefault("page","1")),Integer.parseInt(q.getOrDefault("size","10")),"i.id asc");
+    }
+
+    /** 后台：审核通过或驳回（驳回理由 ≥5 字） */
+    @Transactional public void audit(long id,boolean approved,String reason){
+        require(UserContext.isAdmin(),FORBIDDEN);
+        var it=db.one("select * from item where id=? for update",id);
+        require(it!=null,ITEM_NOT_FOUND);
+        require("PENDING_REVIEW".equals(it.get("status")),ORDER_STATUS_INVALID);
+        long owner=Inputs.id(it.get("ownerId"));
+        if(approved){
+            db.update("update item set status='ON_SHELF',audit_reason=null,audited_at=current_timestamp where id=?",id);
+            notify.push(owner,"ITEM_AUDIT","物品审核通过","「"+it.get("title")+"」已通过审核，已上架至全部物品页","ITEM",id);
+        }else{
+            require(reason!=null&&reason.trim().length()>=5,PARAM_ERROR);
+            db.update("update item set status='REJECTED_APPROVAL',audit_reason=?,audited_at=current_timestamp where id=?",reason.trim(),id);
+            notify.push(owner,"ITEM_AUDIT","物品审核未通过","「"+it.get("title")+"」未通过：" + reason.trim() + "，修改后可重新提交","ITEM",id);
+        }
     }
 
     @Transactional public void delete(long id){own(id);db.one("select id from item where id=? for update",id);require(db.count("select count(*) from orders where item_id=? and status in ('PENDING','RESERVED','RENTING','RETURNING')",id)==0,ITEM_HAS_ACTIVE_ORDER);require(db.count("select count(*) from orders where item_id=?",id)==0,CONFLICT);db.update("delete from favorite where item_id=?",id);db.update("delete from item_image where item_id=?",id);db.update("delete from item_available_period where item_id=?",id);db.update("delete from item where id=?",id);}

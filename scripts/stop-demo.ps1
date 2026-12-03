@@ -2,7 +2,7 @@ param([string]$MySqlHome='C:\Program Files\MySQL\MySQL Server 8.0')
 $ErrorActionPreference='Stop'
 $repoRoot=Split-Path $PSScriptRoot -Parent
 $runtime=Join-Path $env:LOCALAPPDATA 'ZuzuxiaDemo'
-foreach($target in @(@{port=5173;marker=(Join-Path $repoRoot 'frontend\node_modules\vite\bin\vite.js')},@{port=8080;marker=(Join-Path $repoRoot 'backend\target\zuzuxia-backend-1.0.0.jar')})){
+foreach($target in @(@{port=5173;marker='vite\bin\vite.js'},@{port=8080;marker='zuzuxia-backend-1.0.0.jar'})){
     $listener=Get-NetTCPConnection -State Listen -LocalPort $target.port -ErrorAction SilentlyContinue | Select-Object -First 1
     if($listener){$process=Get-CimInstance Win32_Process -Filter "ProcessId=$($listener.OwningProcess)";if($process.CommandLine -and $process.CommandLine.Contains($target.marker)){Stop-Process -Id $process.ProcessId}else{Write-Warning "Skipped unrelated process on port $($target.port)"}}
 }

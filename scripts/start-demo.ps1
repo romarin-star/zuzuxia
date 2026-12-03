@@ -7,6 +7,9 @@ param(
 $ErrorActionPreference = 'Stop'
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $repoRoot = Split-Path $PSScriptRoot -Parent
+if ($PSVersionTable.PSVersion.Major -lt 6 -and $repoRoot -match '[^\x00-\x7F]') {
+    throw "This project path contains non-ASCII characters, which Windows PowerShell 5.1 cannot pass to child processes. Launch via scripts\start-demo.cmd (uses PowerShell 7), or move the project to an ASCII-only path."
+}
 $runtime = Join-Path $env:LOCALAPPDATA 'ZuzuxiaDemo'
 $dataPath = Join-Path $runtime 'mysql-data'
 $configPath = Join-Path $runtime 'config.json'
@@ -91,8 +94,13 @@ if ($Build -or !(Test-Path -LiteralPath $jar)) {
 }
 $env:SPRING_DATASOURCE_URL="jdbc:mysql://127.0.0.1:$DatabasePort/zuzuxia?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai"
 $env:MYSQL_USERNAME='demo';$env:MYSQL_PASSWORD=$config.password;$env:JWT_SECRET=$config.jwtSecret
-if (!(Assert-Owned 8080 $jar)) {
-    Start-Process -FilePath $java -ArgumentList @('-Dfile.encoding=UTF-8','-jar',"`"$jar`"",'--server.address=127.0.0.1') -WorkingDirectory (Join-Path $repoRoot 'backend') -WindowStyle Hidden -RedirectStandardOutput (Join-Path $runtime 'backend.out.log') -RedirectStandardError (Join-Path $runtime 'backend.err.log') | Out-Null
+# The JVM launcher resolves -jar through the ANSI code page, so a non-ASCII repo
+# path must never appear in the arguments. Launch from inside backend with a
+# relative jar path instead.
+$backendDir = Join-Path $repoRoot 'backend'
+$jarRelative = 'target\zuzuxia-backend-1.0.0.jar'
+if (!(Assert-Owned 8080 'zuzuxia-backend-1.0.0.jar')) {
+    Start-Process -FilePath $java -ArgumentList @('-Dfile.encoding=UTF-8','-jar',$jarRelative,'--server.address=127.0.0.1') -WorkingDirectory $backendDir -WindowStyle Hidden -RedirectStandardOutput (Join-Path $runtime 'backend.out.log') -RedirectStandardError (Join-Path $runtime 'backend.err.log') | Out-Null
     Wait-Port 8080
 }
 $frontend = Join-Path $repoRoot 'frontend'
@@ -100,9 +108,9 @@ if (!(Test-Path (Join-Path $frontend 'node_modules'))) {
     Push-Location $frontend
     try { & $npm ci --no-audit --no-fund; if ($LASTEXITCODE -ne 0) { throw 'Frontend dependency installation failed.' } } finally { Pop-Location }
 }
-$vite=Join-Path $frontend 'node_modules\vite\bin\vite.js'
-if (!(Assert-Owned 5173 $vite)) {
-    Start-Process -FilePath $node -ArgumentList @("`"$vite`"",'--host','127.0.0.1','--port','5173','--strictPort') -WorkingDirectory $frontend -WindowStyle Hidden -RedirectStandardOutput (Join-Path $runtime 'frontend.out.log') -RedirectStandardError (Join-Path $runtime 'frontend.err.log') | Out-Null
+$viteRelative = 'node_modules\vite\bin\vite.js'
+if (!(Assert-Owned 5173 'vite\bin\vite.js')) {
+    Start-Process -FilePath $node -ArgumentList @($viteRelative,'--host','127.0.0.1','--port','5173','--strictPort') -WorkingDirectory $frontend -WindowStyle Hidden -RedirectStandardOutput (Join-Path $runtime 'frontend.out.log') -RedirectStandardError (Join-Path $runtime 'frontend.err.log') | Out-Null
     Wait-Port 5173
 }
 $until=(Get-Date).AddSeconds(30)

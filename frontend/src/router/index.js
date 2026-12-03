@@ -34,7 +34,8 @@ const routes = [
       {path:'orders',component:()=>import('@/views/user/OrderList.vue'),meta:{title:'订单中心'}},
       {path:'wallet',component:()=>import('@/views/user/Wallet.vue'),meta:{title:'我的钱包'}},
       {path:'profile',component:()=>import('@/views/user/Profile.vue'),meta:{title:'个人中心'}},
-      {path:'credit/:id',component:()=>import('@/views/user/Credit.vue'),meta:{title:'信用档案'}}
+      {path:'credit/:id',component:()=>import('@/views/user/Credit.vue'),meta:{title:'信用档案'}},
+      {path:'notifications',component:()=>import('@/views/user/Notifications.vue'),meta:{title:'站内通知'}}
     ]
   },
   {
@@ -48,7 +49,8 @@ const routes = [
         component: () => import('@/views/admin/Management.vue'),
         meta: { title: '管理后台' }
       },
-      ...['users','items','orders','categories'].map(path=>({path,component:()=>import('@/views/admin/Management.vue'),meta:{title:({users:'用户管理',items:'物品管理',orders:'订单管理',categories:'分类管理'})[path]}}))
+      ...['users','items','orders','categories'].map(path=>({path,component:()=>import('@/views/admin/Management.vue'),meta:{title:({users:'用户管理',items:'物品管理',orders:'订单管理',categories:'分类管理'})[path]}})),
+      {path:'audits',component:()=>import('@/views/admin/Audits.vue'),meta:{title:'审核中心'}}
     ]
   },
   {

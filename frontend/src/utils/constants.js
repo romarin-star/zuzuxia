@@ -11,27 +11,69 @@ export const ORDER_STATUS = {
   REJECTED: 'REJECTED',
   CANCELLED: 'CANCELLED',
   RESERVED: 'RESERVED',
+  PAID: 'PAID',
   RENTING: 'RENTING',
   RETURNING: 'RETURNING',
+  OVERDUE: 'OVERDUE',
+  DISPUTED: 'DISPUTED',
   FINISHED: 'FINISHED'
 }
 
 /** 状态中文名 + Element Plus 标签配色 */
 export const ORDER_STATUS_META = {
-  PENDING: { label: '待确认', type: 'warning' },
+  // 四档：待我处理（橙）· 履约中（蓝）· 异常（红）· 已终结（绿/灰）
+  PENDING: { label: '待审批', type: 'warning' },
+  RESERVED: { label: '待支付', type: 'warning' },
+  RETURNING: { label: '待验收', type: 'warning' },
+  PAID: { label: '待交付', type: 'primary' },
+  RENTING: { label: '租赁中', type: 'primary' },
+  OVERDUE: { label: '已逾期', type: 'danger' },
+  DISPUTED: { label: '争议中', type: 'danger' },
+  FINISHED: { label: '已完成', type: 'success' },
   REJECTED: { label: '已拒绝', type: 'info' },
-  CANCELLED: { label: '已取消', type: 'info' },
-  RESERVED: { label: '待取件', type: 'primary' },
-  RENTING: { label: '租用中', type: 'success' },
-  RETURNING: { label: '待归还确认', type: 'warning' },
-  FINISHED: { label: '已完成', type: 'success' }
+  CANCELLED: { label: '已取消', type: 'info' }
+}
+
+/** 订单状态 → 色调（四档：待处理/履约中/异常/已终结） */
+export const ORDER_TONE = {
+  PENDING: 'amber', RESERVED: 'amber', RETURNING: 'amber',
+  PAID: 'blue', RENTING: 'blue',
+  OVERDUE: 'red', DISPUTED: 'red',
+  FINISHED: 'green', REJECTED: 'gray', CANCELLED: 'gray'
+}
+export const orderTone = (status) => ORDER_TONE[status] || 'gray'
+
+/** 通知类型 → 文案与配色 */
+export const NOTIFICATION_TYPE_META = {
+  ORDER_APPLY: { label: '新申请', type: 'warning' },
+  ORDER_APPROVED: { label: '已同意', type: 'primary' },
+  ORDER_REJECTED: { label: '已拒绝', type: 'info' },
+  ORDER_PAID: { label: '已支付', type: 'primary' },
+  ORDER_PICKED: { label: '已交付', type: 'success' },
+  ORDER_RETURNED: { label: '待验收', type: 'warning' },
+  ORDER_FINISHED: { label: '已完成', type: 'success' },
+  ORDER_CANCELLED: { label: '已取消', type: 'info' },
+  ORDER_OVERDUE: { label: '已逾期', type: 'danger' },
+  ORDER_DISPUTE: { label: '争议', type: 'danger' },
+  ITEM_AUDIT: { label: '物品审核', type: 'primary' },
+  REALNAME_AUDIT: { label: '实名审核', type: 'primary' }
 }
 
 /** 物品状态 */
 export const ITEM_STATUS_META = {
+  PENDING_REVIEW: { label: '待审核', type: 'warning' },
   ON_SHELF: { label: '已上架', type: 'success' },
   OFF_SHELF: { label: '已下架', type: 'info' },
+  REJECTED_APPROVAL: { label: '审核驳回', type: 'danger' },
   DELISTED: { label: '违规下架', type: 'danger' }
+}
+
+/** 实名认证状态 */
+export const REALNAME_STATUS_META = {
+  NONE: { label: '未提交', type: 'info' },
+  PENDING: { label: '待审核', type: 'warning' },
+  APPROVED: { label: '已通过', type: 'success' },
+  REJECTED: { label: '已驳回', type: 'danger' }
 }
 
 /** 用户状态 */
@@ -55,16 +97,20 @@ export const WALLET_TYPE_META = {
 export const ORDER_ACTION_LABEL = {
   confirm: '同意出租',
   reject: '拒绝',
-  cancel: '取消申请',
+  pay: '去支付',
+  cancel: '取消',
   pick: '确认取件',
   return: '发起归还',
-  finish: '确认归还'
+  finish: '确认验收',
+  dispute: '登记损坏'
 }
 
 /** 信用分区间 → 展示文案 */
+/** 信用分区间（规格：≥90 优秀、80–89 良好、60–79 一般、<60 受限） */
 export function creditLevel(score) {
-  if (score >= 120) return { label: '信用极好', type: 'success' }
-  if (score >= 100) return { label: '信用良好', type: 'primary' }
-  if (score >= 80) return { label: '信用一般', type: 'warning' }
-  return { label: '信用较差', type: 'danger' }
+  const n = Number(score) || 0
+  if (n >= 90) return { label: '优秀', type: 'success' }
+  if (n >= 80) return { label: '良好', type: 'primary' }
+  if (n >= 60) return { label: '一般', type: 'warning' }
+  return { label: '受限', type: 'danger' }
 }

@@ -4,8 +4,15 @@ export function rentalTotal(price, deposit, dates) {
   return Number.isFinite(days)&&days>0 ? (Math.round(Number(price)*100)*days+Math.round(Number(deposit)*100))/100 : null
 }
 export function orderActions(order,userId) {
-  if(Number(order.ownerId)===Number(userId)) return ({PENDING:['confirm','reject'],RETURNING:['finish']})[order.status]||[]
-  if(Number(order.renterId)===Number(userId)) return ({PENDING:['cancel'],RESERVED:['pick','cancel'],RENTING:['return']})[order.status]||[]
+  const isOwner = Number(order.ownerId)===Number(userId)
+  const isRenter = Number(order.renterId)===Number(userId)
+  if(!isOwner && !isRenter) return []
+  const s = order.status
+  if(s==='PENDING') return isOwner ? ['confirm','reject'] : ['cancel']
+  if(s==='RESERVED') return isRenter ? ['pay','cancel'] : []
+  if(s==='PAID') return isRenter ? ['cancel'] : []
+  if(s==='RENTING' || s==='OVERDUE') return isRenter ? ['return'] : []
+  if(s==='RETURNING') return isOwner ? ['finish','dispute'] : ['dispute']
   return []
 }
 export function availableDate(date,periods,occupied=[]) {

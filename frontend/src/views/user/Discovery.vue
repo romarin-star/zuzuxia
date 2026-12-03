@@ -4,12 +4,15 @@ import { useRouter } from 'vue-router'
 import request from '@/api/request'
 import ItemCard from '@/components/ItemCard.vue'
 import { useRail } from '@/composables/useRail'
+import { useUserStore } from '@/stores/user'
 import { categoryStyle, categoryArt, lowestDailyPrice } from '@/utils/storefront'
 
 const router = useRouter()
+const user = useUserStore()
 
 const categories = ref([])
 const allItems = ref([])
+const allTotal = ref(0)
 const hot = ref([])
 const latest = ref([])
 const busy = ref(true)
@@ -21,7 +24,7 @@ const {
   canNext: catCanNext,
   prev: catPrev,
   next: catNext
-} = useRail(0.9)
+} = useRail(1)
 
 const {
   canPrev: hotCanPrev,
@@ -72,7 +75,7 @@ const lowestPrice = computed(() => {
 })
 
 const stats = computed(() => [
-  { value: allItems.value.length || 24, unit: '件', label: '在租好物' },
+  { value: allTotal.value || allItems.value.length || 24, unit: '件', label: '在租好物' },
   { value: categories.value.length || 8, unit: '个', label: '品类可选' },
   {
     value: lowestPrice.value === null ? '10' : String(lowestPrice.value),
@@ -103,32 +106,31 @@ const categoriesWithMeta = computed(() =>
   })
 )
 
-const promos = [
-  {
-    tone: 'dark',
-    title: '把闲置挂出去，让它自己挣租金',
-    body: '拍照、定价、等确认。租期与押金由你定，确认后才算开始。',
-    cta: '去发布',
-    to: '/publish',
-    art: ['ski']
-  },
-  {
-    tone: 'brand',
-    title: '押金只冻结，验收后自动退回',
-    body: '下单只冻结押金，出租人验收通过后原额退回钱包余额；有争议由平台从押金中划扣。',
-    cta: '去挑好物',
-    to: '/orders',
-    art: ['piano']
-  },
-  {
-    tone: 'light',
-    title: '每完成一单，信用分跟着走',
-    body: '4～5 星加 1 分，1～2 星减 1 分。信用档案对所有出租人可见。',
-    cta: '看看我的信用',
-    to: '/credit/1',
-    art: ['pocket']
-  }
+/** ③ 编辑式活动卡（参考站同款：短句标题 + 一句说明 + 实拍大图，整卡可点进品类页） */
+const PROMO_COPY = [
+  { cat: '户外露营', photo: 'camping', title: '邛海风一吹，帐篷先支上', body: '帐篷、蛋卷桌和露营灯按天租，湿地公园门口当面取，用完验完再还。' },
+  { cat: '摄影器材', photo: 'camera', title: '毕业照这天，相机别将就', body: '要用的相机、镜头和三脚架，本地高校周边能当面取，拍完验机归还。' },
+  { cat: '影音设备', photo: 'projector', strongShade: true, title: '宿舍熄灯前，把电影看完', body: '投影仪加音箱周末租一天，本地高校周边取，宿舍看完当面还。' },
+  { cat: '电动工具', photo: 'tools', title: '那面墙要打孔，电锤来顶班', body: '电锤、曲线锯按天租，装完书架和窗帘杆，当面验完归还。' },
+  { cat: '家用电器', photo: 'appliance', title: '屋里潮起来，除湿机上岗', body: '短租屋里放台除湿机、挂烫机，按天租几天，本地高校周边当面取。' },
+  { cat: '乐器', photo: 'instruments', title: '琴声扰不扰，练过才知道', body: '电子琴、小提琴按天租，本地高校宿舍先练几天，归还时当面验琴。' },
+  { cat: '运动健身', photo: 'sport', title: '约了球，球拍还没买', body: '羽毛球拍、篮球按天租，本地高校球场打完就还，当面验拍。' },
+  { cat: '数码配件', photo: 'gear', title: '拍一天 vlog，电量先备够', body: '充电宝、手机云台按天租，火把广场取件，回来当面清点。' }
 ]
+
+const promoPhotos = import.meta.glob('../../assets/promo/*.webp', { eager: true, import: 'default' })
+const photoOf = (name) => promoPhotos[`../../assets/promo/${name}.webp`] || null
+
+const promoCards = computed(() =>
+  PROMO_COPY.map((copy) => {
+    const cat = categoriesWithMeta.value.find((c) => c.name === copy.cat)
+    return {
+      ...copy,
+      img: photoOf(copy.photo),
+      to: cat ? { path: '/items', query: { categoryId: cat.id } } : { path: '/items', query: { keyword: copy.cat } }
+    }
+  })
+)
 
 const artwork = import.meta.glob('../../assets/goods/*.webp', { eager: true, import: 'default' })
 const artUrl = (name) => artwork[`../../assets/goods/${name}.webp`] || null
@@ -159,13 +161,22 @@ async function load() {
   ])
   const [cats, all, hotRes, latestRes] = results
   if (cats.status === 'fulfilled') categories.value = cats.value
-  if (all.status === 'fulfilled') allItems.value = all.value.list
+  if (all.status === 'fulfilled') { allItems.value = all.value.list; allTotal.value = all.value.total ?? all.value.list.length }
   if (hotRes.status === 'fulfilled') hot.value = hotRes.value.list
   if (latestRes.status === 'fulfilled') latest.value = latestRes.value.list
   const failed = results.find((r) => r.status === 'rejected')
   if (failed) error.value = '内容没能加载出来，后端服务可能没启动。启动后点这里重试。'
   busy.value = false
 }
+
+const {
+  el: promoEl,
+  canPrev: promoCanPrev,
+  canNext: promoCanNext,
+  prev: promoPrev,
+  next: promoNext,
+  onKeydown: promoKeydown
+} = useRail(1)
 
 const goCategory = (id) => router.push({ path: '/items', query: { categoryId: id } })
 const goKeyword = (keyword) => router.push({ path: '/items', query: { keyword } })
@@ -268,27 +279,38 @@ onMounted(() => {
       @click="load()"
     />
 
-    <!-- ③ 三块推广 -->
-    <section class="shell promo-section" aria-label="平台服务">
-      <div class="promo-rail">
-        <router-link
-          v-for="promo in promos"
-          :key="promo.title"
-          :to="promo.to"
-          class="promo-card"
-          :class="'is-' + promo.tone"
+    <!-- ③ 品类入口 -->
+    <section class="shell promo-section" aria-label="按品类选购">
+      <div class="promo-wrap">
+        <div
+          ref="promoEl"
+          class="promo-rail"
+          tabindex="0"
+          role="group"
+          aria-label="活动推荐，可左右滚动"
+          @keydown="promoKeydown"
         >
-          <span class="promo-copy">
-            <strong>{{ promo.title }}</strong>
-            <span class="promo-body">{{ promo.body }}</span>
-          </span>
-          <span class="promo-arrow" aria-hidden="true">
-            <el-icon :size="16"><ArrowRight /></el-icon>
-          </span>
-          <span class="promo-art" aria-hidden="true">
-            <img :src="artUrl(promo.art[0])" alt="" loading="lazy" />
-          </span>
-        </router-link>
+          <router-link
+            v-for="promo in promoCards"
+            :key="promo.cat"
+            :to="promo.to"
+            class="promo-card"
+            :class="{ 'is-strong-shade': promo.strongShade }"
+            :style="promo.img ? { backgroundImage: `url(${promo.img})` } : null"
+          >
+            <span class="promo-shade" aria-hidden="true" />
+            <span class="promo-copy">
+              <strong>{{ promo.title }}</strong>
+              <span class="promo-body">{{ promo.body }}</span>
+            </span>
+          </router-link>
+        </div>
+        <button type="button" class="promo-nav promo-nav--prev" :disabled="!promoCanPrev" aria-label="上一组" @click="promoPrev">
+          <el-icon :size="22"><ArrowLeft /></el-icon>
+        </button>
+        <button type="button" class="promo-nav promo-nav--next" :disabled="!promoCanNext" aria-label="下一组" @click="promoNext">
+          <el-icon :size="22"><ArrowRight /></el-icon>
+        </button>
       </div>
     </section>
 
@@ -428,7 +450,7 @@ onMounted(() => {
     </section>
 
     <!-- ⑦ 怎么租 -->
-    <section class="shell">
+    <section id="how-it-works" class="shell">
       <div class="panel">
       <div class="panel-head">
         <p class="eyebrow-lead">怎么租</p>
@@ -436,7 +458,7 @@ onMounted(() => {
         <p class="panel-sub">选好物、选日期、当面取件、归还退押。没有会员费，没有分期。</p>
       </div>
       <div class="step-grid">
-        <article v-for="(step, i) in steps" :key="step.title" class="step-card">
+        <article v-for="(step, i) in steps" :key="step.title" class="step-card" :class="'step-' + i">
           <span class="step-icon">
             <span class="step-pulse" aria-hidden="true" />
             <svg class="step-orbit" viewBox="0 0 96 96" aria-hidden="true">
@@ -457,7 +479,7 @@ onMounted(() => {
     </section>
 
     <!-- ⑧ 保障对比 -->
-    <section class="shell">
+    <section id="guarantee" class="shell">
       <div class="panel panel--guarantee">
       <div class="panel-head">
         <p class="eyebrow-lead">保障</p>
@@ -519,7 +541,7 @@ onMounted(() => {
 
 /* ── 首屏 ── */
 .hero {
-  padding-top: 65px;
+  padding-top: 40px;
 }
 
 .hero-title {
@@ -778,7 +800,49 @@ onMounted(() => {
 
 /* ── 推广卡 ── */
 .promo-section {
+  position: relative;
   margin-top: 58px;
+}
+.promo-wrap {
+  position: relative;
+}
+
+/* 悬浮才出现的翻页圆钮（参考站的做法） */
+.promo-nav {
+  position: absolute;
+  top: 50%;
+  z-index: 3;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.94);
+  color: var(--ink, #282828);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.16);
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(-50%) scale(0.92);
+  transition: opacity 0.18s ease, transform 0.18s ease, background-color 0.15s ease;
+}
+.promo-nav--prev { left: -8px; }
+.promo-nav--next { right: -8px; }
+.promo-section:hover .promo-nav,
+.promo-section:focus-within .promo-nav {
+  opacity: 1;
+  transform: translateY(-50%) scale(1);
+}
+.promo-nav:hover:not(:disabled) {
+  background: #fff;
+}
+.promo-nav:disabled {
+  opacity: 0;
+  pointer-events: none;
+}
+.promo-section:hover .promo-nav:disabled {
+  opacity: 0.3;
+  pointer-events: none;
 }
 
 .promo-rail {
@@ -786,22 +850,26 @@ onMounted(() => {
   gap: 18px;
   overflow-x: auto;
   scrollbar-width: none;
+  scroll-snap-type: x proximity;
   padding-bottom: 4px;
 }
-
 .promo-rail::-webkit-scrollbar {
   height: 0;
 }
 
 .promo-card {
   position: relative;
-  flex: 0 0 calc((100% - 18px) / 2);
-  min-height: 296px;
-  padding: 34px 36px;
+  flex: 0 0 calc((100% - 36px) / 3);
+  min-height: 400px;
+  padding: 30px 28px;
+  background-color: #2b2b2f;
+  background-size: cover;
+  scroll-snap-align: start;
+  background-position: center center;
+  color: #fff;
   border-radius: var(--radius-block);
   overflow: hidden;
   display: flex;
-  color: #fff;
   isolation: isolate;
 }
 
@@ -818,28 +886,50 @@ onMounted(() => {
   color: var(--ink);
 }
 
+.promo-card.is-strong-shade .promo-shade {
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.8) 0%, rgba(0, 0, 0, 0.5) 42%, rgba(0, 0, 0, 0.08) 78%);
+}
+
+.promo-shade {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.62) 0%, rgba(0, 0, 0, 0.26) 46%, rgba(0, 0, 0, 0) 72%);
+  pointer-events: none;
+}
+
 .promo-copy {
   position: relative;
   z-index: 2;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  max-width: 62%;
+  gap: 8px;
+  max-width: 78%;
 }
 
 .promo-copy strong {
   font-family: var(--font-display);
-  font-size: 25px;
+  font-size: 21px;
   font-weight: 900;
-  line-height: 1.28;
-  letter-spacing: -0.035em;
+  line-height: 1.32;
+  letter-spacing: -0.02em;
+  color: #fff;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.28);
+}
+
+.promo-place {
+  display: block;
+  margin-top: 6px;
+  font-size: 12.5px;
+  opacity: 0.72;
 }
 
 .promo-body {
-  font-size: 14px;
-  line-height: 1.6;
-  opacity: 0.86;
+  font-size: 13px;
+  line-height: 1.62;
+  color: rgba(255, 255, 255, 0.9);
   max-width: 300px;
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.35);
 }
 
 .promo-arrow {
@@ -863,10 +953,10 @@ onMounted(() => {
 
 .promo-art {
   position: absolute;
-  right: 5%;
-  bottom: -4%;
-  width: 40%;
-  height: 86%;
+  right: 7%;
+  bottom: 7%;
+  width: 38%;
+  height: 50%;
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -877,8 +967,9 @@ onMounted(() => {
   max-width: 100%;
   max-height: 100%;
   object-fit: contain;
-  transform: rotate(-5deg);
-  filter: drop-shadow(0 22px 30px rgba(0, 0, 0, 0.28));
+  object-position: bottom right;
+  transform: rotate(-3deg);
+  filter: drop-shadow(0 18px 26px rgba(0, 0, 0, 0.22));
 }
 
 .is-brand .promo-art img {
@@ -1297,6 +1388,113 @@ onMounted(() => {
   58% { transform: scale(1); opacity: 0.055; }
   66% { transform: scale(0); opacity: 0; }
   100% { transform: scale(0); opacity: 0; }
+}
+
+
+/* ── 四步动画差异化：每步一个隐喻，不再共用同一套旋转 ── */
+/* 01 搜索：放大镜对焦 + 横向扫描光带 */
+.step-0 .step-glyph { animation: step-focus 3.6s ease-in-out infinite; }
+.step-0 .step-orbit { animation: none; }
+.step-0 .orbit-track { stroke-dasharray: none; stroke-width: 1.2; animation: step-lens 3.6s ease-in-out infinite; }
+.step-0 .orbit-dot { display: none; }
+.step-0 .step-pulse { animation: none; opacity: 0; }
+.step-0 .step-icon::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: linear-gradient(100deg, transparent 32%, rgba(254, 18, 81, 0.2) 50%, transparent 68%);
+  background-size: 260% 100%;
+  background-position: 150% 0;
+  animation: step-sweep 3.6s ease-in-out infinite;
+  pointer-events: none;
+}
+
+/* 02 提交：图标向下轻顿（像点提交），虚线单向流动 */
+.step-1 .step-glyph { animation: step-press 3s ease-in-out infinite; }
+.step-1 .step-orbit { animation: step-flow 3s linear infinite; }
+.step-1 .orbit-dot { animation: step-blink 3s ease-in-out infinite; }
+.step-1 .step-pulse { animation: none; opacity: 0; }
+
+/* 03 取件：包裹弹跳 + 落地阴影 */
+.step-2 .step-icon::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 4px;
+  width: 52%;
+  height: 10px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(254, 18, 81, 0.28), transparent 70%);
+  transform: translateX(-50%);
+  animation: step-shadow 2.6s cubic-bezier(0.3, 0.7, 0.4, 1) infinite;
+  pointer-events: none;
+}
+.step-2 .step-glyph { animation: step-bounce 2.6s cubic-bezier(0.3, 0.7, 0.4, 1) infinite; }
+.step-2 .step-orbit { display: none; }
+.step-2 .orbit-dot { animation: none; opacity: 0.5; }
+.step-2 .step-pulse { animation: step-ripple 2.6s ease-out infinite; }
+
+/* 04 归还：循环箭头自转（保留旋转隐喻，但只有这一步转） */
+.step-3 .step-glyph { animation: step-turn 6s linear infinite; }
+.step-3 .step-orbit { animation: step-spin-rev 4s linear infinite; }
+
+@keyframes step-focus {
+  0%, 100% { transform: scale(1); }
+  45% { transform: scale(1.08); }
+  55% { transform: scale(1.08); }
+}
+@keyframes step-sweep {
+  0%, 12% { background-position: 150% 0; }
+  62%, 100% { background-position: -50% 0; }
+}
+@keyframes step-press {
+  0%, 100% { transform: translateY(0); }
+  38% { transform: translateY(3px); }
+  46% { transform: translateY(-1px); }
+  60% { transform: translateY(0); }
+}
+@keyframes step-flow {
+  to { transform: rotate(-360deg); }
+}
+@keyframes step-blink {
+  0%, 100% { opacity: 0.75; }
+  50% { opacity: 0.15; }
+}
+@keyframes step-bounce {
+  0%, 100% { transform: translateY(0) scaleY(1); }
+  18% { transform: translateY(0) scaleY(0.92); }
+  42% { transform: translateY(-7px) scaleY(1.04); }
+  62% { transform: translateY(0) scaleY(0.96); }
+  76% { transform: translateY(-2px) scaleY(1); }
+}
+@keyframes step-ripple {
+  0% { transform: scale(0.6); opacity: 0.14; }
+  55% { transform: scale(1.18); opacity: 0; }
+  100% { transform: scale(1.18); opacity: 0; }
+}
+@keyframes step-lens {
+  0%, 100% { opacity: 0.22; }
+  45% { opacity: 0.42; }
+  55% { opacity: 0.42; }
+}
+@keyframes step-shadow {
+  0%, 100% { transform: translateX(-50%) scaleX(1); opacity: 0.55; }
+  18% { transform: translateX(-50%) scaleX(1.12); opacity: 0.4; }
+  42% { transform: translateX(-50%) scaleX(0.72); opacity: 0.8; }
+  62% { transform: translateX(-50%) scaleX(1.05); opacity: 0.45; }
+  76% { transform: translateX(-50%) scaleX(0.9); opacity: 0.6; }
+}
+@keyframes step-turn {
+  0%, 70% { transform: rotate(0deg); }
+  100% { transform: rotate(-360deg); }
+}
+@keyframes step-spin-rev {
+  to { transform: rotate(-360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .step-glyph, .step-orbit, .step-pulse, .orbit-track, .orbit-dot, .step-icon::after { animation: none !important; }
 }
 
 .step-index {

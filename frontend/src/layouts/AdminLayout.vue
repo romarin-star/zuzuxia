@@ -14,6 +14,7 @@ const menus = [
   { path: '/admin', label: '概览', icon: 'DataLine' },
   { path: '/admin/users', label: '用户管理', icon: 'User' },
   { path: '/admin/items', label: '物品管理', icon: 'Goods' },
+  { path: '/admin/audits', label: '审核中心', icon: 'Checked' },
   { path: '/admin/orders', label: '订单管理', icon: 'Tickets' },
   { path: '/admin/categories', label: '分类管理', icon: 'Menu' }
 ]
@@ -40,11 +41,7 @@ async function handleLogout() {
   <el-container class="admin-layout">
     <el-aside width="200px" class="aside">
       <div class="brand">
-        <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true">
-          <path d="M30.5 12.4A12.6 12.6 0 0 0 8.4 18.6" fill="none" stroke="currentColor" stroke-width="5.4" stroke-linecap="round" />
-          <path d="M9.5 27.6a12.6 12.6 0 0 0 22.1-6.2" fill="none" stroke="currentColor" stroke-width="5.4" stroke-linecap="round" />
-          <circle cx="31.6" cy="17.4" r="2.9" fill="currentColor" />
-        </svg>
+        <img class="brand-mark" src="/logo-192.png" alt="" />
         <span class="brand-text">租租侠<i>管理后台</i></span>
       </div>
 

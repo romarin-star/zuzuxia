@@ -18,6 +18,21 @@ const { history, remember, clear } = useSearchHistory()
 const refreshFavorites = () => favorites.ensure(true).catch(() => {})
 watch(() => userStore.token, refreshFavorites, { immediate: true })
 onMounted(() => window.addEventListener('focus', refreshFavorites))
+
+// 站内通知未读数：登录后拉一次，之后每 60 秒刷新，切页面也刷新
+const unread = ref(0)
+let unreadTimer = null
+async function refreshUnread() {
+  if (!userStore.isLogin) { unread.value = 0; return }
+  try {
+    const data = await request.get('/notifications/unread-count', { silent: true })
+    unread.value = Number(data?.count) || 0
+  } catch { unread.value = 0 }
+}
+watch(() => userStore.token, refreshUnread, { immediate: true })
+watch(() => route.fullPath, refreshUnread)
+onMounted(() => { unreadTimer = setInterval(refreshUnread, 60000); window.addEventListener('focus', refreshUnread) })
+onUnmounted(() => { if (unreadTimer) clearInterval(unreadTimer); window.removeEventListener('focus', refreshUnread) })
 onUnmounted(() => window.removeEventListener('focus', refreshFavorites))
 
 /* ── 分类（后端真数据，导航与巨幕面板共用） ── */
@@ -227,32 +242,11 @@ const footerColumns = [
   <el-container class="user-layout">
     <a class="skip-link" href="#main">跳到主要内容</a>
 
-    <!-- ① 通栏提示条 -->
-    <div class="announce">
-      <span>西昌同城自提 · 当面验收 · 验收通过后押金退回钱包余额</span>
-    </div>
-
     <!-- ② 主栏 -->
     <header class="masthead" :class="{ 'is-open': megaOpen, 'is-tucked': tucked && !megaOpen }" @mouseleave="megaOpen && closeMegaSoon()">
       <div class="shell masthead-row">
         <router-link class="logo" to="/" aria-label="租租侠首页">
-          <svg class="logo-mark" viewBox="0 0 40 40" aria-hidden="true">
-            <path
-              d="M30.5 12.4A12.6 12.6 0 0 0 8.4 18.6"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="5.4"
-              stroke-linecap="round"
-            />
-            <path
-              d="M9.5 27.6a12.6 12.6 0 0 0 22.1-6.2"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="5.4"
-              stroke-linecap="round"
-            />
-            <circle cx="31.6" cy="17.4" r="2.9" fill="currentColor" />
-          </svg>
+          <img class="logo-mark" src="/logo-192.png" alt="" />
           <span class="logo-word">租租侠</span>
         </router-link>
 
@@ -341,15 +335,19 @@ const footerColumns = [
         </div>
 
         <div class="masthead-actions">
-          <router-link class="action-text" to="/publish">我要出租</router-link>
+          <router-link class="action-text action-text--solid" to="/publish">我要出租</router-link>
           <router-link class="action-text" to="/items">全部物品</router-link>
 
           <span class="action-divider" aria-hidden="true" />
 
-          <span class="city-pill" title="当前城市">
+          <router-link
+            class="city-pill"
+            to="/items"
+            title="当前仅支持西昌同城自提，点击查看全部物品"
+          >
             <el-icon><Location /></el-icon>
             西昌
-          </span>
+          </router-link>
 
           <router-link class="icon-btn" to="/favorites" aria-label="我的收藏">
             <el-icon :size="20"><Star /></el-icon>
@@ -360,6 +358,11 @@ const footerColumns = [
 
           <router-link class="icon-btn" to="/orders" aria-label="订单中心">
             <el-icon :size="20"><ShoppingBag /></el-icon>
+          </router-link>
+
+          <router-link class="icon-btn" to="/notifications" aria-label="站内通知">
+            <el-icon :size="20"><Bell /></el-icon>
+            <span v-if="unread" class="icon-count tabular-nums">{{ unread > 99 ? '99+' : unread }}</span>
           </router-link>
 
           <el-dropdown v-if="userStore.isLogin" trigger="click" @command="handleCommand">
@@ -473,11 +476,7 @@ const footerColumns = [
       <div v-if="sheetOpen" class="sheet" role="dialog" aria-modal="true" aria-label="站点菜单">
         <div class="sheet-head">
           <span class="logo">
-            <svg class="logo-mark" viewBox="0 0 40 40" aria-hidden="true">
-              <path d="M30.5 12.4A12.6 12.6 0 0 0 8.4 18.6" fill="none" stroke="currentColor" stroke-width="5.4" stroke-linecap="round" />
-              <path d="M9.5 27.6a12.6 12.6 0 0 0 22.1-6.2" fill="none" stroke="currentColor" stroke-width="5.4" stroke-linecap="round" />
-              <circle cx="31.6" cy="17.4" r="2.9" fill="currentColor" />
-            </svg>
+            <img class="logo-mark" src="/logo-192.png" alt="" />
             <span class="logo-word">租租侠</span>
           </span>
           <button type="button" class="sheet-close" aria-label="关闭菜单" @click="sheetOpen = false">
@@ -571,11 +570,7 @@ const footerColumns = [
 
         <div class="footer-bottom">
           <span class="footer-brand">
-            <svg class="logo-mark logo-mark--sm" viewBox="0 0 40 40" aria-hidden="true">
-              <path d="M30.5 12.4A12.6 12.6 0 0 0 8.4 18.6" fill="none" stroke="currentColor" stroke-width="5.4" stroke-linecap="round" />
-              <path d="M9.5 27.6a12.6 12.6 0 0 0 22.1-6.2" fill="none" stroke="currentColor" stroke-width="5.4" stroke-linecap="round" />
-              <circle cx="31.6" cy="17.4" r="2.9" fill="currentColor" />
-            </svg>
+            <img class="logo-mark logo-mark--sm" src="/logo-192.png" alt="" />
             租租侠 © 2026
           </span>
           <span class="footer-legal">
@@ -608,23 +603,6 @@ const footerColumns = [
 
 .skip-link:focus {
   left: 0;
-}
-
-/* ── 通栏提示条 ── */
-.announce {
-  position: relative;
-  z-index: 61;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 30px;
-  padding: 5px 16px;
-  background: #5c1a24;
-  color: #fff;
-  font-size: 12.5px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-  text-align: center;
 }
 
 /* ── 主栏 ── */
@@ -884,12 +862,32 @@ const footerColumns = [
 .action-text {
   font-size: 13.5px;
   font-weight: 600;
-  color: var(--ink);
+  color: var(--brand);
   white-space: nowrap;
+  text-underline-offset: 3px;
 }
 
 .action-text:hover {
-  color: var(--brand);
+  color: var(--brand-deep);
+  text-decoration: underline;
+}
+
+/* 主行动：实心品牌色胶囊 */
+.action-text--solid {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 15px;
+  border-radius: var(--radius-pill);
+  background: var(--brand);
+  color: #fff;
+  transition: background-color 0.16s ease;
+}
+
+.action-text--solid:hover {
+  background: var(--brand-deep);
+  color: #fff;
+  text-decoration: none;
 }
 
 .action-divider {
@@ -909,6 +907,14 @@ const footerColumns = [
   font-size: 13px;
   font-weight: 600;
   color: var(--ink);
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.city-pill:hover {
+  background: var(--brand-soft);
+  color: var(--brand);
 }
 
 .icon-btn {
