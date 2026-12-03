@@ -42,6 +42,41 @@ public class SchemaUpgrade {
         };
     }
 
+    /** v2.1 信用分明细：旧演示库升级时补建 */
+    @Bean
+    public ApplicationRunner creditLogTable(Database db) {
+        return args -> db.update("create table if not exists credit_log (" +
+                "id bigint primary key auto_increment," +
+                "user_id bigint not null," +
+                "delta int not null comment '本次变更分值'," +
+                "before_score int not null," +
+                "after_score int not null," +
+                "reason varchar(255) not null," +
+                "ref_type varchar(30) default null," +
+                "ref_id bigint default null," +
+                "created_at datetime not null default current_timestamp," +
+                "key idx_credit_user_time (user_id, created_at)," +
+                "key idx_credit_ref (ref_type, ref_id)" +
+                ") engine=InnoDB default charset=utf8mb4");
+    }
+
+    /** v2.1 站内通知：旧演示库升级时补建 */
+    @Bean
+    public ApplicationRunner notificationTable(Database db) {
+        return args -> db.update("create table if not exists notification (" +
+                "id bigint primary key auto_increment," +
+                "user_id bigint not null," +
+                "type varchar(50) not null," +
+                "title varchar(100) not null," +
+                "content varchar(500) not null," +
+                "ref_type varchar(30) default null," +
+                "ref_id bigint default null," +
+                "created_at datetime not null default current_timestamp," +
+                "read_at datetime default null," +
+                "key idx_notification_user_read (user_id, read_at, id)" +
+                ") engine=InnoDB default charset=utf8mb4");
+    }
+
     private void addColumnIfMissing(Database db, String column, String definition) {
         Long exists = db.count(
             "select count(*) from information_schema.columns where table_schema = database() and table_name = 'item' and column_name = ?",
@@ -56,3 +91,4 @@ public class SchemaUpgrade {
         }
     }
 }
+
