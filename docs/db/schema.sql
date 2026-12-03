@@ -211,8 +211,45 @@ CREATE TABLE `favorite` (
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '收藏';
 
 
+-- ------------------------------------------------------------
+-- 10. credit_log 信用分变更记录
+-- ------------------------------------------------------------
+CREATE TABLE `credit_log` (
+    `id`          BIGINT       NOT NULL AUTO_INCREMENT,
+    `user_id`     BIGINT       NOT NULL,
+    `delta`       INT          NOT NULL COMMENT '本次变更分值',
+    `before_score` INT         NOT NULL,
+    `after_score` INT          NOT NULL,
+    `reason`      VARCHAR(255) NOT NULL,
+    `ref_type`    VARCHAR(30)  DEFAULT NULL,
+    `ref_id`      BIGINT       DEFAULT NULL,
+    `created_at`  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    KEY `idx_credit_user_time` (`user_id`, `created_at`),
+    KEY `idx_credit_ref` (`ref_type`, `ref_id`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '信用分变更记录';
+
+
+-- ------------------------------------------------------------
+-- 11. notification 站内通知
+-- ------------------------------------------------------------
+CREATE TABLE `notification` (
+    `id`         BIGINT        NOT NULL AUTO_INCREMENT,
+    `user_id`    BIGINT        NOT NULL,
+    `type`       VARCHAR(50)   NOT NULL,
+    `title`      VARCHAR(100)  NOT NULL,
+    `content`    VARCHAR(500)  NOT NULL,
+    `ref_type`   VARCHAR(30)   DEFAULT NULL,
+    `ref_id`     BIGINT        DEFAULT NULL,
+    `created_at` DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `read_at`    DATETIME      DEFAULT NULL,
+    PRIMARY KEY (`id`),
+    KEY `idx_notification_user_read` (`user_id`, `read_at`, `id`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '站内通知';
+
+
 -- ============================================================
---  建表完成，共 9 张表
+--  核心表建表完成，共 11 张表
 -- ============================================================
 
 -- 常用取件地址（发布闲置时可直接选，也可存当前选点）
@@ -227,3 +264,4 @@ create table if not exists user_address (
   created_at datetime default current_timestamp,
   key idx_user (user_id)
 ) engine=InnoDB default charset=utf8mb4;
+
