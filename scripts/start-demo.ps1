@@ -81,10 +81,12 @@ if (!$config.initialized) {
     $seed = Get-Content (Join-Path $repoRoot 'docs\db\data.sql') -Raw -Encoding UTF8
     $seed = [regex]::Replace($seed,'(?m)^TRUNCATE TABLE.*;\r?\n','')
     Sql $seed ''
-    Sql "CREATE USER 'demo'@'127.0.0.1' IDENTIFIED BY '$($config.password)'; GRANT SELECT,INSERT,UPDATE,DELETE ON zuzuxia.* TO 'demo'@'127.0.0.1'; ALTER USER 'root'@'localhost' IDENTIFIED BY '$($config.rootPassword)';" ''
+    Sql "CREATE USER 'demo'@'127.0.0.1' IDENTIFIED BY '$($config.password)'; GRANT SELECT,INSERT,UPDATE,DELETE,CREATE,ALTER ON zuzuxia.* TO 'demo'@'127.0.0.1'; ALTER USER 'root'@'localhost' IDENTIFIED BY '$($config.rootPassword)';" ''
     $config.initialized=$true
     $config | ConvertTo-Json | Set-Content -LiteralPath $configPath -Encoding UTF8
 }
+# 旧运行库也需要建表权限，供后端的增量结构升级补齐 v2.1 数据表。
+Sql "GRANT SELECT,INSERT,UPDATE,DELETE,CREATE,ALTER ON zuzuxia.* TO 'demo'@'127.0.0.1';" $config.rootPassword
 
 $jar = Join-Path $repoRoot 'backend\target\zuzuxia-backend-1.0.0.jar'
 if ($Build -or !(Test-Path -LiteralPath $jar)) {
@@ -118,3 +120,4 @@ do { try {$result=Invoke-RestMethod 'http://127.0.0.1:8080/api/categories';if($r
 Write-Output 'Ready: http://127.0.0.1:5173'
 Write-Output 'Accounts: admin / admin123; demo01 / 123456; demo02 / 123456'
 Write-Output "Runtime data and logs: $runtime"
+
