@@ -8,8 +8,9 @@ test('discovery uses a separate page from the catalog', () => {
 })
 test('catalog parameters survive category navigation and reject invalid values', async () => {
   const { catalogQuery }=await import('../src/utils/catalog.js')
-  assert.deepEqual(catalogQuery({categoryId:'3',keyword:' 相机 ',sort:'hot',page:'2'}),{categoryId:3,keyword:'相机',sort:'hot',page:2,size:12})
-  assert.deepEqual(catalogQuery({categoryId:'bad',sort:'bad',page:'-1'}),{categoryId:'',keyword:'',sort:'latest',page:1,size:12})
+  assert.deepEqual(catalogQuery({categoryId:'3',keyword:' 相机 ',sort:'hot',page:'2'}),{categoryId:3,keyword:'相机',sort:'hot',page:2,scope:'',size:12})
+  assert.deepEqual(catalogQuery({categoryId:'bad',sort:'bad',page:'-1',scope:'all'}),{categoryId:'',keyword:'',sort:'latest',page:1,scope:'all',size:12})
+  assert.deepEqual(catalogQuery({categoryId:'bad',sort:'bad',page:'-1'}),{categoryId:'',keyword:'',sort:'latest',page:1,scope:'',size:12})
 })
 
 test('smart search suggestions combine keyword, category and item matches', async () => {
@@ -40,17 +41,16 @@ test('smart search suggestions combine keyword, category and item matches', asyn
   assert.equal(buildSearchSuggestions('CAM',[{id:8,name:'Camera'}],[])[1].label,'Camera')
 })
 
-test('catalog owns category browsing while homepage keeps smart search', () => {
+test('catalog owns category browsing and smart search while homepage loads safely', () => {
   const discovery=readFileSync(new URL('../src/views/user/Discovery.vue',import.meta.url),'utf8')
   const catalog=readFileSync(new URL('../src/views/user/ItemList.vue',import.meta.url),'utf8')
-  assert.match(discovery,/import SmartSearch/)
   assert.doesNotMatch(discovery,/class="category-browser"/)
-  assert.match(catalog,/class="category-browser"/)
-  assert.match(catalog,/>全部物品</)
   assert.doesNotMatch(discovery,/class="category-grid"/)
   assert.match(discovery,/Promise\.allSettled/)
+  assert.match(catalog,/class="cat-picker"/)
+  assert.match(catalog,/'全部物品'/)
   assert.match(catalog,/import SmartSearch/)
   assert.match(catalog,/@category=/)
-  assert.match(catalog,/function selectCategory\(categoryId\)\{query\.keyword='';query\.categoryId=/)
-  assert.match(catalog,/<SmartSearch v-if="mode==='all'"/)
+  assert.match(catalog,/function selectCategory\(categoryId\)\s*\{\s*query\.keyword\s*=\s*''\s*\r?\n\s*query\.categoryId\s*=/)
+  assert.match(catalog,/<section v-if="mode === 'all'"[\s\S]*?<SmartSearch/)
 })

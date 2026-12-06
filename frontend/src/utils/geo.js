@@ -34,6 +34,15 @@ export function wgs84ToGcj02(latitude, longitude) {
   return { latitude: latitude + dLat, longitude: longitude + dLng }
 }
 
+/** GCJ-02（国测局坐标）→ WGS-84（用于与国际坐标地理编码服务对齐） */
+export function gcj02ToWgs84(latitude, longitude) {
+  const g = wgs84ToGcj02(latitude, longitude)
+  return {
+    latitude: latitude * 2 - g.latitude,
+    longitude: longitude * 2 - g.longitude
+  }
+}
+
 /** 取当前定位并转换成 GCJ-02；失败返回 null，不抛错 */
 export function currentGcjPosition(timeout = 8000) {
   return new Promise((resolve) => {

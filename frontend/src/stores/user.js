@@ -1,13 +1,17 @@
 import { defineStore } from 'pinia'
 import { login as loginApi, getMe } from '@/api/auth'
-
-const TOKEN_KEY = 'token'
-const USER_KEY = 'userInfo'
+import {
+  clearAuth,
+  getAuthToken,
+  getAuthUserInfo,
+  saveAuth,
+  saveAuthUserInfo
+} from '@/utils/authStorage'
 
 export const useUserStore = defineStore('user', {
   state: () => ({
-    token: localStorage.getItem(TOKEN_KEY) || '',
-    userInfo: safeParse(localStorage.getItem(USER_KEY))
+    token: getAuthToken(),
+    userInfo: getAuthUserInfo()
   }),
 
   getters: {
@@ -19,13 +23,12 @@ export const useUserStore = defineStore('user', {
   },
 
   actions: {
-    /** 登录：成功后持久化 token 与用户信息 */
+    /** 登录：成功后持久化 token 与用户信息（当前浏览器会话内有效） */
     async login(form) {
       const data = await loginApi(form)
       this.token = data.token
       this.userInfo = data.userInfo
-      localStorage.setItem(TOKEN_KEY, data.token)
-      localStorage.setItem(USER_KEY, JSON.stringify(data.userInfo))
+      saveAuth(data.token, data.userInfo)
       return data
     },
 
@@ -33,30 +36,20 @@ export const useUserStore = defineStore('user', {
     async fetchMe() {
       const data = await getMe()
       this.userInfo = data
-      localStorage.setItem(USER_KEY, JSON.stringify(data))
+      saveAuthUserInfo(data)
       return data
     },
 
     /** 仅更新本地缓存的用户信息，供业务成功后局部刷新使用 */
     patchUserInfo(patch) {
       this.userInfo = { ...(this.userInfo || {}), ...patch }
-      localStorage.setItem(USER_KEY, JSON.stringify(this.userInfo))
+      saveAuthUserInfo(this.userInfo)
     },
 
     logout() {
       this.token = ''
       this.userInfo = null
-      localStorage.removeItem(TOKEN_KEY)
-      localStorage.removeItem(USER_KEY)
+      clearAuth()
     }
   }
 })
-
-function safeParse(raw) {
-  if (!raw) return null
-  try {
-    return JSON.parse(raw)
-  } catch {
-    return null
-  }
-}

@@ -69,12 +69,4 @@ public class CreditService {
     public Map<String, Object> logs(long uid, int page, int size) {
         return db.page("*", "from credit_log where user_id=?", List.of(uid), page, size, "id desc");
     }
-
-    /** 等级文案，前端也有同名映射，保持口径一致 */
-    public String level(int score) {
-        if (score >= 90) return "优秀";
-        if (score >= 80) return "良好";
-        if (score >= 60) return "一般";
-        return "受限";
-    }
 }

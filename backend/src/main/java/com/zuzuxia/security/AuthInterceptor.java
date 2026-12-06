@@ -40,14 +40,23 @@ public class AuthInterceptor implements HandlerInterceptor {
         String path=request.getRequestURI();
         if(path.equals("/api/auth/login")||path.equals("/api/auth/register")||path.equals("/api/ping")) return true;
         boolean publicPath=path.equals("/api/ping") || path.equals("/api/auth/login") || path.equals("/api/auth/register") ||
-            (HttpMethod.GET.matches(request.getMethod()) && (path.equals("/api/categories") || path.equals("/api/items") || path.equals("/api/items/hot") || path.equals("/api/items/recommend") || path.matches("/api/items/[0-9]+(/available-periods)?")));
-        if(publicPath && (header==null || !header.startsWith(BEARER_PREFIX))) return true;
-        if (header == null || !header.startsWith(BEARER_PREFIX)) {
+            (HttpMethod.GET.matches(request.getMethod()) && (path.equals("/api/categories") || path.equals("/api/items") || path.equals("/api/items/hot") || path.equals("/api/items/recommend") || path.matches("/api/items/[0-9]+(/available-periods)?") || path.matches("/api/items/user/[0-9]+") || path.matches("/api/reviews/item/[0-9]+")));
+        String token = null;
+        if (header != null && header.startsWith(BEARER_PREFIX)) {
+            token = header.substring(BEARER_PREFIX.length()).trim();
+        } else if (HttpMethod.GET.matches(request.getMethod()) && path.equals("/api/chat/stream")) {
+            // EventSource 无法设置自定义 Authorization 头，仅对 SSE 流放行 query 参数 token
+            String queryToken = request.getParameter("token");
+            if (queryToken != null && !queryToken.isBlank()) {
+                token = queryToken.trim();
+            }
+        }
+        if (publicPath && token == null) return true;
+        if (token == null || token.isEmpty()) {
             writeUnauthorized(response);
             return false;
         }
 
-        String token = header.substring(BEARER_PREFIX.length()).trim();
         Long userId = jwtUtil.getUserId(token);
         if (userId == null) {
             if(publicPath) return true;

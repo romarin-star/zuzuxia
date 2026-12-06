@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$MySqlHome = 'C:\Program Files\MySQL\MySQL Server 8.0',
     [string]$JdkHome = $env:JAVA_HOME,
     [int]$DatabasePort = 3308,
@@ -6,6 +6,21 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+
+# Windows PowerShell 5.1 builds the child environment for Start-Process with a
+# case-sensitive dictionary. When both HTTPS_PROXY and https_proxy are present
+# (common with local proxy clients), it throws "item has already been added" and
+# the launcher dies before mysqld starts. Collapse each duplicate pair into one
+# entry; Windows environment lookups are case-insensitive, so nothing is lost.
+foreach ($proxyName in 'http_proxy', 'https_proxy', 'all_proxy', 'no_proxy') {
+    $upper = $proxyName.ToUpperInvariant()
+    $value = [Environment]::GetEnvironmentVariable($upper, 'Process')
+    if (!$value) { continue }
+    [Environment]::SetEnvironmentVariable($proxyName, $null, 'Process')
+    [Environment]::SetEnvironmentVariable($upper, $null, 'Process')
+    [Environment]::SetEnvironmentVariable($upper, $value, 'Process')
+}
+
 $repoRoot = Split-Path $PSScriptRoot -Parent
 if ($PSVersionTable.PSVersion.Major -lt 6 -and $repoRoot -match '[^\x00-\x7F]') {
     throw "This project path contains non-ASCII characters, which Windows PowerShell 5.1 cannot pass to child processes. Launch via scripts\start-demo.cmd (uses PowerShell 7), or move the project to an ASCII-only path."
@@ -32,7 +47,13 @@ function Assert-Owned([int]$port,[string]$marker) {
     $listener = Listener $port
     if ($listener) {
         $process = Get-CimInstance Win32_Process -Filter "ProcessId=$($listener.OwningProcess)"
-        if (!$process.CommandLine -or !$process.CommandLine.Contains($marker)) { throw "Port $port is used by another process. Nothing was stopped." }
+        # MySQL 的 --defaults-file 可能写成正斜杠，统一分隔符后忽略大小写比对
+        $commandLine = if ($process.CommandLine) { $process.CommandLine.Replace('/','\') } else { '' }
+        $expected = $marker.Replace('/','\')
+        $owned = $commandLine -and ($commandLine.IndexOf($expected, [System.StringComparison]::OrdinalIgnoreCase) -ge 0)
+        if (!$owned) {
+            throw ("Port {0} is used by another process (PID {1}, {2}).`nCommandLine: {3}`nExpected marker: {4}`nNothing was stopped." -f $port, $listener.OwningProcess, $process.Name, $commandLine, $expected)
+        }
         return $true
     }
     return $false
@@ -86,7 +107,7 @@ if (!$config.initialized) {
     $config | ConvertTo-Json | Set-Content -LiteralPath $configPath -Encoding UTF8
 }
 # 旧运行库也需要建表权限，供后端的增量结构升级补齐 v2.1 数据表。
-Sql "GRANT SELECT,INSERT,UPDATE,DELETE,CREATE,ALTER ON zuzuxia.* TO 'demo'@'127.0.0.1';" $config.rootPassword
+Sql "GRANT SELECT,INSERT,UPDATE,DELETE,CREATE,ALTER,INDEX ON zuzuxia.* TO 'demo'@'127.0.0.1';" $config.rootPassword
 
 $jar = Join-Path $repoRoot 'backend\target\zuzuxia-backend-1.0.0.jar'
 if ($Build -or !(Test-Path -LiteralPath $jar)) {

@@ -16,12 +16,18 @@ public class ItemController {
     @GetMapping("/items")public Result<?> list(@RequestParam Map<String,String>q){return Result.success(items.list(q,"public"));}
     @GetMapping("/items/{id}")public Result<?> detail(@PathVariable long id){return Result.success(items.detail(id));}
     @GetMapping("/items/mine")public Result<?> mine(@RequestParam Map<String,String>q){return Result.success(items.list(q,"mine"));}
+    @GetMapping("/items/user/{ownerId}")public Result<?> byUser(@PathVariable long ownerId,@RequestParam Map<String,String>q){
+        Map<String,String> params=new LinkedHashMap<>(q);
+        params.put("ownerId",String.valueOf(ownerId));
+        return Result.success(items.list(params,"userPublic"));
+    }
     @GetMapping("/items/hot")public Result<?> hot(@RequestParam Map<String,String>q){return Result.success(items.list(q,"hot").get("list"));}
     @GetMapping("/items/recommend")public Result<?> recommend(@RequestParam Map<String,String>q){return Result.success(items.list(q,"recommend").get("list"));}
     @PostMapping("/items")public Result<?> create(@RequestBody Map<String,Object>b){return Result.success(items.save(null,b));}
     @PutMapping("/items/{id}")public Result<?> update(@PathVariable long id,@RequestBody Map<String,Object>b){return Result.success(items.save(id,b));}
     @DeleteMapping("/items/{id}")public Result<?> delete(@PathVariable long id){items.delete(id);return Result.success();}
     @PutMapping("/items/{id}/shelf")public Result<?> shelf(@PathVariable long id,@RequestParam boolean onShelf){items.shelf(id,onShelf);return Result.success();}
+    @PutMapping("/items/{id}/rental-mode")public Result<?> rentalMode(@PathVariable long id,@RequestParam String rentalMode){return Result.success(items.updateRentalMode(id,rentalMode));}
     @GetMapping("/items/{id}/available-periods")public Result<?> periods(@PathVariable long id){return Result.success(items.periods(id));}
     @PostMapping("/items/{id}/available-periods")public Result<?> period(@PathVariable long id,@RequestBody Map<String,Object>b){return Result.success(items.addPeriod(id,b));}
     @DeleteMapping("/items/{id}/available-periods/{pid}")public Result<?> deletePeriod(@PathVariable long id,@PathVariable long pid){items.deletePeriod(id,pid);return Result.success();}

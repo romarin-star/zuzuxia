@@ -1,8 +1,8 @@
-租租侠 v2.1 本地演示说明
+租租侠 v3.0 本地演示说明
 
 环境：Windows、JDK 21、Node.js/npm、MySQL Server 8.0（默认路径：C:\Program Files\MySQL\MySQL Server 8.0）。首次启动需要联网下载依赖并构建后端。
 
-启动：双击“启动租租侠.bat”。首次启动会用 docs/db/schema.sql 和 docs/db/data.sql 初始化独立演示数据库。
+启动：双击“启动租租侠.bat”。首次启动会用 docs/db/schema.sql 和 docs/db/data.sql 初始化独立演示数据库（含 18 张表与 50 件实拍商品）。
 访问：http://127.0.0.1:5173
 停止：双击“停止租租侠.bat”。
 

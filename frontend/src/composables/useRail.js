@@ -15,7 +15,10 @@ export function useRail(step = 0.82) {
   const canNext = ref(false)
 
   let observer = null
+  let mutationObserver = null
   let attached = null
+  let rafId = null
+  let timerId = null
 
   function measure() {
     const node = el.value
@@ -26,11 +29,21 @@ export function useRail(step = 0.82) {
   }
 
   function detach() {
+    if (rafId != null) {
+      cancelAnimationFrame(rafId)
+      rafId = null
+    }
+    if (timerId != null) {
+      clearTimeout(timerId)
+      timerId = null
+    }
     if (!attached) return
     attached.removeEventListener('scroll', measure)
     window.removeEventListener('resize', measure)
     observer?.disconnect()
     observer = null
+    mutationObserver?.disconnect()
+    mutationObserver = null
     attached = null
   }
 
@@ -45,9 +58,24 @@ export function useRail(step = 0.82) {
       observer.observe(node)
       for (const child of node.children) observer.observe(child)
     }
+    if ('MutationObserver' in window) {
+      mutationObserver = new MutationObserver(() => {
+        if (observer) {
+          for (const child of node.children) observer.observe(child)
+        }
+        measure()
+      })
+      mutationObserver.observe(node, { childList: true })
+    }
     // 数据从接口回来时元素内部会再变化一次，下一帧与稍后各测一次
-    requestAnimationFrame(measure)
-    setTimeout(measure, 260)
+    rafId = requestAnimationFrame(() => {
+      rafId = null
+      measure()
+    })
+    timerId = setTimeout(() => {
+      timerId = null
+      measure()
+    }, 260)
   }
 
   watch(el, (node) => attach(node), { immediate: true, flush: 'post' })

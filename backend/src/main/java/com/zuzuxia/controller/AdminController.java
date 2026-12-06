@@ -18,6 +18,7 @@ public class AdminController {
     @PutMapping("/realnames/{id}")public Result<?> auditRealname(@PathVariable long id,@RequestParam boolean approved,@RequestParam(required=false) String reason){admin.auditRealname(id,approved,reason);return Result.success();}
     @GetMapping("/orders")public Result<?> orders(@RequestParam Map<String,String>q){return Result.success(orders.list(q,true));}
     @PutMapping("/orders/{id}/deduct")public Result<?> deduct(@PathVariable long id,@RequestBody Map<String,Object>b){orders.deduct(id,b);return Result.success();}
+    @PutMapping("/orders/{id}/resolve")public Result<?> resolve(@PathVariable long id,@RequestBody(required=false) Map<String,Object>b){return Result.success(orders.resolveDispute(id,b==null?Map.of():b));}
     @GetMapping("/categories")public Result<?> categories(){return Result.success(admin.categories());}
     @PostMapping("/categories")public Result<?> category(@RequestBody Map<String,Object>b){return Result.success(admin.category(null,b));}
     @PutMapping("/categories/{id}")public Result<?> category(@PathVariable long id,@RequestBody Map<String,Object>b){return Result.success(admin.category(id,b));}

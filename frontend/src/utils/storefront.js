@@ -69,7 +69,6 @@ const CATEGORY_STYLE = [
     match: /摄影|相机|镜头/,
     art: 'kit-photo-tight',
     scale: 1.04,
-    scale: 1.04,
     band: '#333333',
     ink: '#ffffff',
     tint: '#f0f0f2'
@@ -77,7 +76,6 @@ const CATEGORY_STYLE = [
   {
     match: /影音|投影|音响|耳机/,
     art: 'kit-av-tight',
-    scale: 0.94,
     scale: 0.94,
     band: '#ffc700',
     ink: '#3a2a00',
@@ -88,8 +86,6 @@ const CATEGORY_STYLE = [
     art: 'tent-tight',
     wide: true,
     scale: 0.94,
-    scale: 0.94,
-    wide: true,
     band: '#3acfb9',
     ink: '#1f3a1c',
     tint: '#eef8e9'
@@ -106,7 +102,6 @@ const CATEGORY_STYLE = [
     match: /家电|电器|清洁|净化/,
     art: 'kit-home-tight',
     scale: 1,
-    scale: 1,
     band: '#b8a4f7',
     ink: '#241a3d',
     tint: '#f3efff'
@@ -114,7 +109,6 @@ const CATEGORY_STYLE = [
   {
     match: /数码|平板|游戏|配件/,
     art: 'kit-digital-tight',
-    scale: 1,
     scale: 1,
     band: '#59def3',
     ink: '#0f2f33',
@@ -124,7 +118,6 @@ const CATEGORY_STYLE = [
     match: /乐器|吉他|琴/,
     art: 'guitar-tight',
     scale: 1.02,
-    scale: 1.02,
     band: '#ffb27d',
     ink: '#3d2110',
     tint: '#fff2ea'
@@ -132,7 +125,6 @@ const CATEGORY_STYLE = [
   {
     match: /运动|健身|骑行|滑/,
     art: 'bike-tight',
-    scale: 1,
     scale: 1,
     band: '#fe88a8',
     ink: '#3d1020',
@@ -159,13 +151,23 @@ export function categoryArt(category, index = 0) {
   return url(categoryStyle(category, index).art)
 }
 
-/** 物品图：先按 id，再按标题关键词，最后按品类。 */
+/** 物品图：优先使用真实上传的封面/首图，否则按 id、标题关键词、品类匹配素材。 */
 export function itemArt(item, categories = []) {
+  if (!item) return null
+  const uploaded = item.coverImage || item.itemFirstImage || item.productCover
+  if (uploaded && String(uploaded).trim() && !String(uploaded).startsWith('/uploads/demo/')) {
+    return uploaded
+  }
+  return itemFallbackArt(item, categories)
+}
+
+/** 纯本地占位素材图（供真实图片加载失败时回退） */
+export function itemFallbackArt(item, categories = []) {
   if (!item) return null
   const byId = ITEM_ART[Number(item.id)]
   if (byId) return url(byId)
 
-  const title = String(item.title || '')
+  const title = String(item.title || item.itemTitle || item.productTitle || '')
   for (const [pattern, pool] of TITLE_ART) {
     if (pattern.test(title)) {
       const pick = pool[(Number(item.id) || 0) % pool.length]
@@ -175,8 +177,8 @@ export function itemArt(item, categories = []) {
     }
   }
 
-  const cat = categories.find((c) => Number(c.id) === Number(item.categoryId))
-  return categoryArt(cat || { name: item.categoryName || '' })
+  const cat = categories.find((c) => Number(c.id) === Number(item.categoryId || item.itemCategoryId))
+  return categoryArt(cat || { name: item.categoryName || item.itemCategoryName || '' })
 }
 
 /** 品类最低日租金，用于「¥40 起/天」。 */

@@ -27,9 +27,26 @@ public class AddressController {
         return Result.success(addresses.save(body));
     }
 
+    @PutMapping("/addresses/{id}")
+    public Result<?> update(@PathVariable long id, @RequestBody Map<String, Object> body) {
+        return Result.success(addresses.update(id, body));
+    }
+
     @DeleteMapping("/addresses/{id}")
     public Result<?> delete(@PathVariable long id) {
         addresses.delete(id);
+        return Result.success();
+    }
+
+    @PutMapping("/addresses/{id}/default")
+    public Result<?> setDefault(@PathVariable long id, @RequestParam(defaultValue = "true") boolean on) {
+        addresses.setDefault(id, on);
+        return Result.success();
+    }
+
+    @PutMapping("/addresses/{id}/top")
+    public Result<?> setTop(@PathVariable long id, @RequestParam(defaultValue = "true") boolean on) {
+        addresses.setTop(id, on);
         return Result.success();
     }
 

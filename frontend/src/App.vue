@@ -25,14 +25,21 @@ onUnmounted(() => clearInterval(timer))
 </script>
 
 <template>
-  <router-view />
+  <router-view v-slot="{ Component, route }">
+    <Transition name="app-fade" mode="out-in">
+      <component
+        :is="Component"
+        :key="route.path.startsWith('/admin') ? 'admin' : route.path === '/login' ? 'login' : 'user'"
+      />
+    </Transition>
+  </router-view>
 
   <transition name="down-fade">
     <div v-if="backendDown" class="backend-down" role="status">
       <span class="dot" aria-hidden="true" />
       <span class="copy">
-        <strong>后端没有响应</strong>
-        <span>数据加载不出来，是因为服务没在跑。双击项目根目录的「启动租租侠.bat」，就绪后点右侧重试。</span>
+        <strong>服务暂不可用</strong>
+        <span>暂时无法连接到服务器，请确认服务正常运行后点击右侧重试。</span>
       </span>
       <button type="button" :disabled="checking" @click="retry">
         {{ checking ? '检测中…' : '重试' }}

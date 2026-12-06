@@ -1,107 +1,183 @@
 /* ============================================================
-   租租侠 · 管理后台主题
-   与前台共用一套变量：同字体、同主色、同圆角与留白节奏
+   租租侠 · 管理后台设计体系（Modern Operations Console）
+   清爽浅灰画布 + 精致深石板侧栏 + 语义化色彩 + 精密排版
    ============================================================ */
+
+@font-face {
+  font-family: 'InterLocal';
+  src: url('../assets/fonts/inter-latin.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
 
 .admin-layout {
   --brand: #fe1251;
-  --brand-deep: #cf0d40;
-  --brand-soft: #fff0f4;
-  --ink: #333333;
+  --brand-deep: #d60d43;
+  --brand-soft: #fff1f5;
+  --brand-ring: rgba(254, 18, 81, 0.16);
+
+  --adm-canvas: #f7f7f7;
+  --adm-card: #ffffff;
+  --adm-card-hover: #fcfcfc;
+  --adm-sidebar: #ffffff;
+  --adm-sidebar-2: #ffffff;
+  --adm-sidebar-border: #efefef;
+
+  --ink: #1d1d1d;
   --ink-strong: #1d1d1d;
-  --muted: #6b6b6b;
-  --subtle: #8f8f8f;
+  --muted: #595959;
+  --subtle: #7a7a7a;
   --line: #f1f1f1;
   --line-strong: #e2e2e2;
   --surface: #f7f7f7;
+
+  --tone-emerald: #10b981;
+  --tone-emerald-bg: #ecfdf5;
+  --tone-blue: #3b82f6;
+  --tone-blue-bg: #eff6ff;
+  --tone-indigo: #6366f1;
+  --tone-indigo-bg: #eef2ff;
+  --tone-amber: #f59e0b;
+  --tone-amber-bg: #fffbeb;
+  --tone-violet: #8b5cf6;
+  --tone-violet-bg: #f5f3ff;
+  --tone-rose: #ef4444;
+  --tone-rose-bg: #fef2f2;
+  --tone-slate: #64748b;
+  --tone-slate-bg: #f1f5f9;
+
   --radius-card: 16px;
   --radius-pill: 999px;
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 16px -4px rgba(15, 23, 42, 0.04);
+  --shadow-card-hover: 0 6px 24px -6px rgba(15, 23, 42, 0.09);
+
   --font-ui: 'InterLocal', 'Inter', 'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif;
   --font-display: 'InterLocal', 'Inter', 'Noto Sans SC Black', 'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
 
   --el-color-primary: #fe1251;
-  --el-color-primary-dark-2: #cf0d40;
+  --el-color-primary-dark-2: #d60d43;
   --el-color-primary-light-3: #fe4d7c;
   --el-color-primary-light-5: #ff85a6;
   --el-color-primary-light-7: #ffb8cc;
   --el-color-primary-light-8: #ffd6e2;
-  --el-color-primary-light-9: #fff0f4;
-  --el-text-color-primary: #333;
-  --el-text-color-regular: #6b6b6b;
-  --el-text-color-secondary: #8f8f8f;
+  --el-color-primary-light-9: #fff1f5;
+  --el-text-color-primary: #1d1d1d;
+  --el-text-color-regular: #4a4a4a;
+  --el-text-color-secondary: #7a7a7a;
   --el-border-color: #e2e2e2;
   --el-border-color-light: #f1f1f1;
-  --el-border-color-lighter: #f4f4f4;
+  --el-border-color-lighter: #f5f5f5;
   --el-border-radius-base: 10px;
   --el-font-family: var(--font-ui);
   --el-fill-color-light: #f7f7f7;
 
   font-family: var(--font-ui);
   color: var(--ink);
+  -webkit-font-smoothing: antialiased;
 }
 
+/* ── 按钮 ── */
 .admin-layout .el-button {
-  border-radius: var(--radius-pill);
+  border-radius: 999px;
   font-weight: 600;
+  transition: all 0.16s ease;
 }
 
-.admin-layout .el-button--primary {
+.admin-layout .el-button--primary:not(.is-plain):not(.is-link):not(.is-text) {
   --el-button-bg-color: var(--brand);
   --el-button-border-color: var(--brand);
   --el-button-hover-bg-color: var(--brand-deep);
   --el-button-hover-border-color: var(--brand-deep);
+  box-shadow: 0 2px 8px rgba(254, 18, 81, 0.22);
+}
+
+.admin-layout .el-button--primary.is-plain {
+  --el-button-bg-color: var(--brand-soft);
+  --el-button-border-color: rgba(254, 18, 81, 0.28);
+  --el-button-text-color: var(--brand-deep);
+  --el-button-hover-bg-color: var(--brand);
+  --el-button-hover-border-color: var(--brand);
+  --el-button-hover-text-color: #fff;
+  box-shadow: none;
 }
 
 .admin-layout .el-button.is-link {
-  border-radius: 6px;
+  border-radius: 7px;
   font-weight: 600;
+  padding: 4px 8px;
 }
 
+/* ── 输入框与下拉 ── */
 .admin-layout .el-input__wrapper,
 .admin-layout .el-textarea__inner,
 .admin-layout .el-select__wrapper {
   border-radius: 10px;
   box-shadow: 0 0 0 1px var(--line-strong) inset;
+  background-color: #fff;
+  transition: box-shadow 0.16s ease;
+}
+
+.admin-layout .el-input__wrapper:hover,
+.admin-layout .el-select__wrapper:hover {
+  box-shadow: 0 0 0 1px #b8c2d3 inset;
 }
 
 .admin-layout .el-input__wrapper.is-focus,
-.admin-layout .el-select__wrapper.is-focused {
-  box-shadow: 0 0 0 1.5px var(--ink) inset;
+.admin-layout .el-select__wrapper.is-focused,
+.admin-layout .el-textarea__inner:focus {
+  box-shadow: 0 0 0 1.5px var(--brand) inset, 0 0 0 3px var(--brand-ring);
 }
 
+/* ── 卡片 ── */
 .admin-layout .el-card {
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
-  box-shadow: none;
+  background: var(--adm-card);
+  box-shadow: var(--shadow-card);
 }
 
 .admin-layout .el-card__body {
   padding: 22px 24px;
 }
 
-/* 表格 */
+/* ── 表格 ── */
 .admin-layout .el-table {
   --el-table-border-color: var(--line);
   --el-table-header-bg-color: #fafafa;
-  --el-table-header-text-color: #8f8f8f;
+  --el-table-header-text-color: #6f6f6f;
   --el-table-row-hover-bg-color: #fafafa;
-  font-size: 14px;
+  font-size: 13.5px;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.admin-layout .el-table::before {
+  display: none;
 }
 
 .admin-layout .el-table th.el-table__cell {
   font-size: 11.5px;
   font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.admin-layout .el-table td.el-table__cell {
+  padding: 13px 0;
+  border-bottom: 1px solid #f1f4f8;
 }
 
 .admin-layout .el-table .cell {
   line-height: 1.5;
 }
 
-/* 分页 */
+/* ── 分页 ── */
 .admin-layout .el-pagination {
   margin-top: 18px;
+  justify-content: flex-end;
   --el-pagination-button-bg-color: #fff;
   font-weight: 600;
 }
@@ -111,7 +187,10 @@
 .admin-layout .el-pagination .el-pager li {
   border: 1px solid var(--line-strong);
   border-radius: 8px;
-  margin: 0 2px;
+  margin: 0 3px;
+  min-width: 32px;
+  height: 32px;
+  line-height: 30px;
 }
 
 .admin-layout .el-pagination .el-pager li.is-active {
@@ -120,191 +199,169 @@
   color: #fff;
 }
 
-/* 弹窗 */
-.admin-layout .el-dialog {
+/* ── 弹窗（Teleport 到 body，用独立类名配合全局圆角） ── */
+.admin-dialog.el-dialog {
   border-radius: 20px;
-  padding: 4px;
+  padding: 0;
+  overflow: hidden;
+  box-shadow: 0 24px 64px -12px rgba(15, 23, 42, 0.22);
 }
 
-.admin-layout .el-dialog__title {
+.admin-dialog .el-dialog__header {
+  margin: 0;
+  padding: 20px 24px 16px;
+  border-bottom: 1px solid #eaedf2;
+}
+
+.admin-dialog .el-dialog__title {
   font-family: var(--font-display);
+  font-size: 17px;
   font-weight: 800;
   letter-spacing: -0.02em;
+  color: #181c25;
 }
 
-/* 页面标题 */
-.admin-layout h1 {
-  font-family: var(--font-display);
-  font-size: 30px;
-  font-weight: 800;
-  line-height: 1.2;
-  letter-spacing: -0.03em;
-  margin: 0 0 6px;
-  color: var(--ink);
+.admin-dialog .el-dialog__body {
+  padding: 20px 24px 24px;
 }
 
-.admin-layout .muted {
-  color: var(--muted);
-  font-size: 14px;
-  margin: 0 0 22px;
+/* ── 通用页面头部 ── */
+.admin-page-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
 }
 
-/* 概览卡片 */
-.admin-layout .stats-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 14px;
-}
-
-.admin-layout .stats-grid .el-card__body {
-  padding: 20px 22px;
-}
-
-.admin-layout .stats-grid .muted {
-  margin: 0 0 6px;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--subtle);
-}
-
-.admin-layout .stats-grid h2 {
-  margin: 0;
-  font-family: var(--font-display);
-  font-size: 30px;
-  font-weight: 900;
-  letter-spacing: -0.03em;
-  color: var(--brand);
-  font-variant-numeric: tabular-nums;
-}
-
-/* 工具条 */
-.admin-layout .toolbar {
+.admin-page-title-row {
   display: flex;
   align-items: center;
   gap: 10px;
+  flex-wrap: wrap;
+}
+
+.admin-layout h1 {
+  font-family: var(--font-display);
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.03em;
+  margin: 0;
+  color: var(--ink);
+}
+
+.admin-page-count {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  background: #efefef;
+  color: #595959;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-page-sub {
+  color: var(--muted);
+  font-size: 13.5px;
+  margin: 6px 0 0;
+  line-height: 1.5;
+}
+
+.admin-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* ── 状态标签 ── */
+.admin-layout .status-tag {
+  border-radius: var(--radius-pill);
+  font-weight: 600;
+  padding: 0 10px;
+  border: none;
+}
+
+/* ── 工具栏 ── */
+.admin-layout .toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   margin-bottom: 16px;
   flex-wrap: wrap;
 }
 
+.admin-layout .toolbar-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  flex: 1;
+  min-width: 0;
+}
+
+.admin-layout .toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .admin-layout .toolbar .el-input {
-  max-width: 320px;
-}
-
-.admin-layout .section-gap {
-  margin-top: 18px;
-}
-
-.admin-layout .section-gap h2 {
-  margin: 0 0 14px;
-  font-size: 17px;
-  font-weight: 800;
-  letter-spacing: -0.01em;
-}
-
-/* 状态标签：与前台一致的药丸形 */
-.admin-layout .status-tag {
-  border-radius: var(--radius-pill);
-  font-weight: 600;
-  padding: 0 10px;
-}
-
-/* 状态标签：与前台一致的药丸形 */
-.admin-layout .status-tag {
-  border-radius: var(--radius-pill);
-  font-weight: 600;
-  padding: 0 10px;
-}
-
-/* 订单状态分布：条形占比，避免双列表格跨屏 */
-.admin-layout .status-bars {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  max-width: 620px;
-}
-
-.admin-layout .status-bar {
-  display: grid;
-  grid-template-columns: 96px 1fr 40px;
-  align-items: center;
-  gap: 12px;
-  font-size: 13.5px;
-  color: var(--ink);
-}
-
-.admin-layout .status-bar-label {
-  font-weight: 600;
-}
-
-.admin-layout .status-bar-track {
-  height: 8px;
-  border-radius: 999px;
-  background: var(--surface);
-  overflow: hidden;
-}
-
-.admin-layout .status-bar-track i {
-  display: block;
-  height: 100%;
-  border-radius: 999px;
-  background: var(--brand);
-}
-
-.admin-layout .status-bar-count {
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-  color: var(--brand);
-  text-align: right;
+  max-width: 300px;
 }
 
 .admin-layout .status-filter {
-  width: 150px;
+  width: 156px;
 }
 
-/* 订单状态分布：条形占比，避免双列表格跨屏 */
-.admin-layout .status-bars {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  max-width: 620px;
-}
-
-.admin-layout .status-bar {
-  display: grid;
-  grid-template-columns: 96px 1fr 40px;
+/* ── 分段胶囊筛选 ── */
+.seg-pills {
+  display: inline-flex;
   align-items: center;
-  gap: 12px;
-  font-size: 13.5px;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: #f5f5f5;
+  border: 1px solid var(--line);
+}
+
+.seg-pill {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 6px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.16s ease;
+  white-space: nowrap;
+}
+
+.seg-pill:hover {
   color: var(--ink);
 }
 
-.admin-layout .status-bar-label {
-  font-weight: 600;
+.seg-pill.is-active {
+  background: #fff;
+  color: var(--ink);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
 }
 
-.admin-layout .status-bar-track {
-  height: 8px;
-  border-radius: 999px;
-  background: var(--surface);
-  overflow: hidden;
-}
-
-.admin-layout .status-bar-track i {
-  display: block;
-  height: 100%;
-  border-radius: 999px;
-  background: var(--brand);
-}
-
-.admin-layout .status-bar-count {
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-  color: var(--brand);
-  text-align: right;
-}
-
-.admin-layout .status-filter {
-  width: 150px;
+@media (prefers-reduced-motion: reduce) {
+  .admin-layout *,
+  .admin-layout *::before,
+  .admin-layout *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
 }

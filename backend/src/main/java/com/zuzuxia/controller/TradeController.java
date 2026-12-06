@@ -10,6 +10,7 @@ public class TradeController {
     public TradeController(OrderService orders,WalletService wallet,ReviewService reviews){this.orders=orders;this.wallet=wallet;this.reviews=reviews;}
     @PostMapping("/orders")public Result<?> create(@RequestBody Map<String,Object>b){return Result.success(orders.create(b));}
     @GetMapping("/orders")public Result<?> list(@RequestParam Map<String,String>q){return Result.success(orders.list(q,false));}
+    @GetMapping("/orders/summary")public Result<?> summary(@RequestParam(defaultValue="rented")String type){return Result.success(orders.summary(type));}
     @GetMapping("/orders/{id}")public Result<?> detail(@PathVariable long id){return Result.success(orders.detail(id));}
     @PutMapping("/orders/{id}/{action}")public Result<?> action(@PathVariable long id,@PathVariable String action,@RequestParam(required=false)String reason){return Result.success(orders.action(id,action,reason));}
     @GetMapping("/wallet")public Result<?> wallet(){return Result.success(wallet.wallet());}

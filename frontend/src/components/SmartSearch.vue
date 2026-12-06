@@ -106,7 +106,7 @@ onUnmounted(() => { clearTimeout(timer); requestId++ })
         :class="['ss-option', { active: activeIndex === index }]"
         @mouseenter="activeIndex = index"
         @focus="activeIndex = index"
-        @mousedown.prevent="choose(suggestion)"
+        @mousedown.prevent
         @click="choose(suggestion)"
       >
         <span class="ss-opt-icon" aria-hidden="true">

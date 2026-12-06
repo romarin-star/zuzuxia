@@ -17,15 +17,25 @@ const props = defineProps({
   height: { type: Number, default: 190 }
 })
 
-const hasCoord = computed(() => props.latitude != null && props.longitude != null)
+const hasCoord = computed(
+  () =>
+    props.latitude !== null &&
+    props.latitude !== '' &&
+    props.longitude !== null &&
+    props.longitude !== '' &&
+    Number.isFinite(Number(props.latitude)) &&
+    Number.isFinite(Number(props.longitude))
+)
 const lat = computed(() => Number(props.latitude))
 const lng = computed(() => Number(props.longitude))
-const fmt = (v) => (v == null ? '—' : Number(v).toFixed(6))
+const fmt = (v) => (v == null || !Number.isFinite(Number(v)) ? '—' : Number(v).toFixed(6))
 const coordText = computed(() => `${fmt(lat.value)}, ${fmt(lng.value)}`)
 
 const mapEl = ref(null)
 const status = ref('')
 let map = null
+let marker = null
+let disposed = false
 
 const encodedName = computed(() => encodeURIComponent(props.name || '取件点'))
 const tmapKey = (import.meta.env.VITE_TMAP_KEY || '').trim()
@@ -42,7 +52,21 @@ const providers = computed(() => ({
   baidu: { label: '百度地图', desktop: false, mobile: true }
 }))
 
-const pref = ref(localStorage.getItem('zzx.nav.provider') || (tmapKey ? 'tencent' : 'amap'))
+function readPref() {
+  try {
+    return localStorage.getItem('zzx.nav.provider') || ''
+  } catch {
+    return ''
+  }
+}
+
+function savePref(cmd) {
+  try {
+    localStorage.setItem('zzx.nav.provider', cmd)
+  } catch {}
+}
+
+const pref = ref(readPref() || (tmapKey ? 'tencent' : 'amap'))
 const mobile = isMobileUA()
 /** 桌面端只有能真正出路线的那几家可选 */
 const usable = (key) => !!providers.value[key]?.[mobile ? 'mobile' : 'desktop']
@@ -102,7 +126,7 @@ function onCommand(cmd) {
     return ElMessage.info('已打开腾讯地图点位')
   }
   pref.value = cmd
-  localStorage.setItem('zzx.nav.provider', cmd)
+  savePref(cmd)
   return navTo(cmd)
 }
 
@@ -124,8 +148,15 @@ async function initMap() {
   status.value = 'loading'
   try {
     const TMap = await loadTMap()
+    if (disposed || !mapEl.value || !hasCoord.value) return
+    if (map) {
+      map.destroy?.()
+      map = null
+      marker = null
+    }
+    const pos = new TMap.LatLng(lat.value, lng.value)
     map = new TMap.Map(mapEl.value, {
-      center: new TMap.LatLng(lat.value, lng.value),
+      center: pos,
       zoom: 15,
       pitch: 0,
       viewMode: '2D'
@@ -137,22 +168,36 @@ async function initMap() {
          <circle cx="17" cy="16" r="6" fill="#ffffff"/>
        </svg>`
     )
-    new TMap.MultiMarker({
+    marker = new TMap.MultiMarker({
       map,
       styles: { pickup: new TMap.MarkerStyle({ width: 34, height: 44, anchor: { x: 17, y: 43 }, src: pin }) },
-      geometries: [{ id: 'pickup', styleId: 'pickup', position: new TMap.LatLng(lat.value, lng.value) }]
+      geometries: [{ id: 'pickup', styleId: 'pickup', position: pos }]
     })
     status.value = ''
   } catch (e) {
-    status.value = 'fail'
+    if (!disposed) status.value = 'fail'
     console.warn('[minimap]', e.message)
   }
 }
 
 onMounted(initMap)
-onBeforeUnmount(() => { map?.destroy?.(); map = null })
+onBeforeUnmount(() => {
+  disposed = true
+  marker?.setMap?.(null)
+  marker = null
+  map?.destroy?.()
+  map = null
+})
 watch(() => [props.latitude, props.longitude], () => {
-  map?.setCenter?.(new window.TMap.LatLng(lat.value, lng.value))
+  if (!hasCoord.value) return
+  if (!map) {
+    if (status.value !== 'loading') initMap()
+    return
+  }
+  if (!window.TMap) return
+  const pos = new window.TMap.LatLng(lat.value, lng.value)
+  map.setCenter?.(pos)
+  marker?.updateGeometries?.([{ id: 'pickup', styleId: 'pickup', position: pos }])
 })
 </script>
 
@@ -164,7 +209,7 @@ watch(() => [props.latitude, props.longitude], () => {
     <a
       v-if="status === 'no-key' || status === 'fail'"
       class="mini-map-fallback"
-      :href="providers.amap.web"
+      :href="webUrl('amap')"
       target="_blank"
       rel="noopener noreferrer"
     >

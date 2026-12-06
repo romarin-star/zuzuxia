@@ -25,7 +25,7 @@ export function loadTMap() {
   const key = tmapKey()
   if (key) {
     // 非默认场景：自带密钥
-    loading = inject(key ? `${SRC}&key=${key}` : SRC)
+    loading = inject(`${SRC}&key=${encodeURIComponent(key)}`)
   } else {
     // 默认场景：代理模式，前端不出现任何密钥
     window._TMapSecurityConfig = {
@@ -33,6 +33,10 @@ export function loadTMap() {
     }
     loading = inject(SRC)
   }
+  loading = loading.catch((err) => {
+    loading = null
+    throw err
+  })
   return loading
 }
 
@@ -46,6 +50,3 @@ function inject(src) {
     document.head.appendChild(el)
   })
 }
-
-/** 西昌市中心（GCJ-02） */
-export const XICHANG = { latitude: 27.894, longitude: 102.2643 }

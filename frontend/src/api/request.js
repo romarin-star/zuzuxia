@@ -2,6 +2,7 @@ import axios from 'axios'
 import { ElMessage } from 'element-plus'
 import router from '@/router'
 import { backendDown } from '@/utils/backendHealth'
+import { clearAuth, getAuthToken } from '@/utils/authStorage'
 
 /**
  * 全局唯一的 axios 实例。
@@ -20,7 +21,7 @@ const request = axios.create({
 /* ---------------- 请求拦截器：统一带 token ---------------- */
 request.interceptors.request.use(
   (config) => {
-    const token = localStorage.getItem('token')
+    const token = getAuthToken()
     if (token) {
       config.headers.Authorization = `Bearer ${token}`
     }
@@ -49,6 +50,11 @@ request.interceptors.response.use(
       return Promise.reject(new Error(res.message || '登录已过期'))
     }
 
+    if (res.code === 1009) {
+      handleUnauthorized(res.message || '账号已被封禁，已自动退出登录')
+      return Promise.reject(new Error(res.message || '账号已被封禁'))
+    }
+
     // 其他业务错误：后端返回的 message 就是给用户看的中文提示
     if (!response.config.silent) ElMessage.error(res.message || '操作失败')
     return Promise.reject(new Error(res.message || '操作失败'))
@@ -67,35 +73,53 @@ request.interceptors.response.use(
 )
 
 
-/** 把 axios 的英文报错换成能直接照做的中文提示 */
+/** 把 axios 的英文报错换成友好的中文提示 */
 function describeNetworkError(error) {
   const status = error.response?.status
-  if (error.code === 'ECONNABORTED') return '请求超时：后端响应太慢，确认服务没卡住'
-  if (!error.response) return '连不上后端服务：先启动后端（双击「启动租租侠.bat」），再刷新页面'
+  if (error.code === 'ECONNABORTED') return '请求超时，请检查网络或稍后重试'
+  if (!error.response) return '暂时无法连接服务器，请检查网络或服务状态后重试'
   if (status === 502 || status === 503 || status === 504) {
-    return `${status}：后端没在运行或正在重启。启动后端后刷新本页`
+    return '服务正在维护或重启中，请稍后刷新页面'
   }
-  if (status === 500) return '后端内部报错（500），请看后端日志里的具体异常'
-  if (status === 404) return '接口不存在（404）：前端与后端版本可能不一致'
-  return error.message || '网络异常'
+  if (status === 500) return '服务器开小差了，请稍后重试'
+  if (status === 404) return '请求的资源不存在，请刷新页面后重试'
+  return error.message || '网络异常，请稍后重试'
 }
 
 let redirecting = false
+let redirectingTimer = null
 
-/** 401 统一处理：清登录态并跳登录页，同时防止多个并发请求弹出多次提示 */
-function handleUnauthorized() {
+/** 401 / 账号封禁统一处理：清登录态（含 Pinia 内存态）并弹出登录弹窗，同时防止并发请求重复弹窗 */
+export function handleUnauthorized(message = '登录已过期，请重新登录') {
   if (redirecting) return
   redirecting = true
+  clearTimeout(redirectingTimer)
 
-  localStorage.removeItem('token')
-  localStorage.removeItem('userInfo')
-  ElMessage.error('登录已过期，请重新登录')
+  clearAuth()
+  ElMessage.error(message)
 
   const current = router.currentRoute.value
-  router
-    .push({ path: '/login', query: { redirect: current.fullPath } })
+  const onLoginPage = current.path === '/login'
+  const needsRedirect = current.meta?.requiresAuth !== false
+  const redirectTarget = needsRedirect ? current.fullPath : ''
+
+  Promise.all([
+    import('@/stores/user').then(({ useUserStore }) => useUserStore().logout()),
+    onLoginPage
+      ? Promise.resolve()
+      : router.replace({
+          path: '/login',
+          query: {
+            reason: message,
+            ...(redirectTarget ? { redirect: redirectTarget } : {})
+          }
+        })
+  ])
+    .catch(() => {})
     .finally(() => {
-      redirecting = false
+      redirectingTimer = setTimeout(() => {
+        redirecting = false
+      }, 800)
     })
 }
 

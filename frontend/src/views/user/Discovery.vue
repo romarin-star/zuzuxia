@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import request from '@/api/request'
 import ItemCard from '@/components/ItemCard.vue'
@@ -13,7 +13,6 @@ const user = useUserStore()
 const categories = ref([])
 const allItems = ref([])
 const allTotal = ref(0)
-const hot = ref([])
 const latest = ref([])
 const busy = ref(true)
 const error = ref('')
@@ -27,15 +26,6 @@ const {
 } = useRail(1)
 
 const {
-  canPrev: hotCanPrev,
-  canNext: hotCanNext,
-  prev: hotPrev,
-  next: hotNext,
-  el: hotEl,
-  onKeydown: hotKeydown
-} = useRail(0.86)
-
-const {
   canPrev: latestCanPrev,
   canNext: latestCanNext,
   prev: latestPrev,
@@ -45,10 +35,10 @@ const {
 } = useRail(0.86)
 
 const scenes = [
-  { label: '毕业季拍摄', keyword: '相机', hint: '机身 · 镜头 · 稳定器' },
-  { label: '邛海露营', keyword: '帐篷', hint: '帐篷 · 睡袋 · 桌椅' },
-  { label: '宿舍健身', keyword: '哑铃', hint: '哑铃 · 单车 · 球拍' },
-  { label: '周末观影', keyword: '投影仪', hint: '投影 · 音箱 · 幕布' }
+  { label: '旅行拍摄', category: '摄影器材', keyword: '相机', hint: '微单 · 稳定器 · 无人机' },
+  { label: '户外露营', category: '户外露营', keyword: '露营', hint: '帐篷 · 蛋卷桌椅 · 储能电源' },
+  { label: '居家健身', category: '运动健身', keyword: '健身', hint: '山地车 · 羽毛球拍 · 哑铃' },
+  { label: '周末观影', category: '影音设备', keyword: '投影', hint: '4K 投影 · 蓝牙音箱 · 降噪耳机' }
 ]
 
 const pickupSpots = computed(() => {
@@ -64,10 +54,23 @@ const pickupSpots = computed(() => {
     .map(([name, count]) => ({ name, count }))
 })
 
-const sceneCount = (keyword) =>
-  allItems.value.filter(
-    (i) => i.title.includes(keyword) || (i.categoryName || '').includes(keyword) || (i.description || '').includes(keyword)
-  ).length
+const sceneCount = (scene) => {
+  const cat = categories.value.find((c) => c.name === scene.category)
+  return allItems.value.filter((i) => {
+    if (cat && Number(i.categoryId) === Number(cat.id)) return true
+    if (scene.category && String(i.categoryName || '') === scene.category) return true
+    return (
+      String(i.title || '').includes(scene.keyword) ||
+      String(i.description || '').includes(scene.keyword)
+    )
+  }).length
+}
+
+function goScene(scene) {
+  const cat = categories.value.find((c) => c.name === scene.category)
+  if (cat) return goCategory(cat.id)
+  return goKeyword(scene.keyword)
+}
 
 const lowestPrice = computed(() => {
   const prices = allItems.value.map((i) => Number(i.dailyPrice)).filter((n) => Number.isFinite(n))
@@ -97,8 +100,6 @@ const categoriesWithMeta = computed(() =>
       ink: style.ink,
       wide: !!style.wide,
       scale: style.scale || null,
-      wide: !!style.wide,
-      scale: style.scale || null,
       dark: style.ink === '#ffffff',
       min: min === null ? null : Math.round(min),
       count
@@ -108,14 +109,14 @@ const categoriesWithMeta = computed(() =>
 
 /** ③ 编辑式活动卡（参考站同款：短句标题 + 一句说明 + 实拍大图，整卡可点进品类页） */
 const PROMO_COPY = [
-  { cat: '户外露营', photo: 'camping', title: '邛海风一吹，帐篷先支上', body: '帐篷、蛋卷桌和露营灯按天租，湿地公园门口当面取，用完验完再还。' },
-  { cat: '摄影器材', photo: 'camera', title: '毕业照这天，相机别将就', body: '要用的相机、镜头和三脚架，本地高校周边能当面取，拍完验机归还。' },
-  { cat: '影音设备', photo: 'projector', strongShade: true, title: '宿舍熄灯前，把电影看完', body: '投影仪加音箱周末租一天，本地高校周边取，宿舍看完当面还。' },
-  { cat: '电动工具', photo: 'tools', title: '那面墙要打孔，电锤来顶班', body: '电锤、曲线锯按天租，装完书架和窗帘杆，当面验完归还。' },
-  { cat: '家用电器', photo: 'appliance', title: '屋里潮起来，除湿机上岗', body: '短租屋里放台除湿机、挂烫机，按天租几天，本地高校周边当面取。' },
-  { cat: '乐器', photo: 'instruments', title: '琴声扰不扰，练过才知道', body: '电子琴、小提琴按天租，本地高校宿舍先练几天，归还时当面验琴。' },
-  { cat: '运动健身', photo: 'sport', title: '约了球，球拍还没买', body: '羽毛球拍、篮球按天租，本地高校球场打完就还，当面验拍。' },
-  { cat: '数码配件', photo: 'gear', title: '拍一天 vlog，电量先备够', body: '充电宝、手机云台按天租，火把广场取件，回来当面清点。' }
+  { cat: '户外露营', photo: 'camping', title: '周末出走，去山野支起帐篷', body: '帐篷、蛋卷桌和露营灯按天租，约好地点当面交接，用完验完再还。' },
+  { cat: '摄影器材', photo: 'camera', title: '重要时刻，好相机别将就', body: '相机、镜头和三脚架按天灵活租，当面验机取件，拍完轻松归还。' },
+  { cat: '影音设备', photo: 'projector', strongShade: true, title: '周末宅家，把大片看个过瘾', body: '投影仪搭配音箱按天租，客厅秒变私人影院，看完当面验机归还。' },
+  { cat: '电动工具', photo: 'tools', title: '居家小修，专业工具按天租', body: '电锤、曲线锯等工具按天租，装完书架和窗帘杆就还，不必闲置囤货。' },
+  { cat: '家用电器', photo: 'appliance', title: '换季居家，小家电随用随租', body: '除湿机、挂烫机按天灵活租，短住或换季都适用，用完即还更省心。' },
+  { cat: '乐器', photo: 'instruments', title: '想学乐器，先租几天试试手', body: '电子琴、吉他等乐器按天租，先上手体验再决定是否购买，归还当面验琴。' },
+  { cat: '运动健身', photo: 'sport', title: '约了球局，装备随时配齐', body: '羽毛球拍、篮球与运动装备按天租，打完当面验还，轻松上场。' },
+  { cat: '数码配件', photo: 'gear', title: '出门拍 Vlog，装备一步到位', body: '稳定器、补光灯与大容量电源按天租，便捷交接，归还当面清点。' }
 ]
 
 const promoPhotos = import.meta.glob('../../assets/promo/*.webp', { eager: true, import: 'default' })
@@ -131,9 +132,6 @@ const promoCards = computed(() =>
     }
   })
 )
-
-const artwork = import.meta.glob('../../assets/goods/*.webp', { eager: true, import: 'default' })
-const artUrl = (name) => artwork[`../../assets/goods/${name}.webp`] || null
 
 const steps = [
   { icon: 'Search', title: '挑到合适的那件', body: '按品类浏览或直接搜索，价格、押金、取件点一眼看清。' },
@@ -156,16 +154,17 @@ async function load() {
   const results = await Promise.allSettled([
     request.get('/categories'),
     request.get('/items', { params: { size: 50 } }),
-    request.get('/items', { params: { sort: 'hot', size: 8 } }),
     request.get('/items', { params: { sort: 'latest', size: 8 } })
   ])
-  const [cats, all, hotRes, latestRes] = results
+  const [cats, all, latestRes] = results
   if (cats.status === 'fulfilled') categories.value = cats.value
   if (all.status === 'fulfilled') { allItems.value = all.value.list; allTotal.value = all.value.total ?? all.value.list.length }
-  if (hotRes.status === 'fulfilled') hot.value = hotRes.value.list
   if (latestRes.status === 'fulfilled') latest.value = latestRes.value.list
   const failed = results.find((r) => r.status === 'rejected')
-  if (failed) error.value = '内容没能加载出来，后端服务可能没启动。启动后点这里重试。'
+  if (failed) {
+    const reason = failed.reason?.message
+    error.value = reason ? `内容加载失败：${reason}` : '内容没能加载出来，请确认服务正常后重试。'
+  }
   busy.value = false
 }
 
@@ -173,15 +172,128 @@ const {
   el: promoEl,
   canPrev: promoCanPrev,
   canNext: promoCanNext,
-  prev: promoPrev,
-  next: promoNext,
+  prev: promoPrevRaw,
+  next: promoNextRaw,
   onKeydown: promoKeydown
 } = useRail(1)
+
+const PROMO_INTERVAL_MS = 4500
+const promoPageCount = ref(1)
+const promoActivePage = ref(0)
+let promoTimer = null
+let promoPaused = false
+let promoResizeObserver = null
+
+function syncPromoPager() {
+  const node = promoEl.value
+  if (!node || !node.clientWidth) return
+  const pages = Math.max(1, Math.ceil((node.scrollWidth - 8) / node.clientWidth))
+  promoPageCount.value = pages
+  const maxScroll = Math.max(1, node.scrollWidth - node.clientWidth)
+  const ratio = node.scrollLeft / maxScroll
+  promoActivePage.value = Math.min(pages - 1, Math.max(0, Math.round(ratio * (pages - 1))))
+}
+
+function goPromoPage(index) {
+  const node = promoEl.value
+  if (!node || !node.clientWidth) return
+  const pages = Math.max(1, promoPageCount.value)
+  const target = ((index % pages) + pages) % pages
+  const maxScroll = Math.max(0, node.scrollWidth - node.clientWidth)
+  const left = pages <= 1 ? 0 : Math.round((target / (pages - 1)) * maxScroll)
+  promoActivePage.value = target
+  node.scrollTo({ left, behavior: 'smooth' })
+  restartPromoAuto()
+}
+
+function promoPrev() {
+  if (promoCanPrev.value) {
+    promoPrevRaw()
+    restartPromoAuto()
+  } else {
+    goPromoPage(promoPageCount.value - 1)
+  }
+}
+
+function promoNext() {
+  if (promoCanNext.value) {
+    promoNextRaw()
+    restartPromoAuto()
+  } else {
+    goPromoPage(0)
+  }
+}
+
+function stopPromoAuto() {
+  if (promoTimer != null) {
+    clearInterval(promoTimer)
+    promoTimer = null
+  }
+}
+
+function startPromoAuto() {
+  stopPromoAuto()
+  if (promoPaused || document.hidden) return
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+  promoTimer = setInterval(() => {
+    const node = promoEl.value
+    if (!node || promoPaused || document.hidden) return
+    syncPromoPager()
+    if (promoPageCount.value <= 1) return
+    if (promoCanNext.value) {
+      promoNextRaw()
+    } else {
+      node.scrollTo({ left: 0, behavior: 'smooth' })
+    }
+  }, PROMO_INTERVAL_MS)
+}
+
+function restartPromoAuto() {
+  if (!promoPaused) startPromoAuto()
+}
+
+function pausePromo() {
+  promoPaused = true
+  stopPromoAuto()
+}
+
+function resumePromo() {
+  promoPaused = false
+  startPromoAuto()
+}
+
+function onVisibilityChange() {
+  if (document.hidden) stopPromoAuto()
+  else if (!promoPaused) startPromoAuto()
+}
 
 const goCategory = (id) => router.push({ path: '/items', query: { categoryId: id } })
 const goKeyword = (keyword) => router.push({ path: '/items', query: { keyword } })
 
-onMounted(load)
+onMounted(() => {
+  load()
+  window.addEventListener('zuzuxia:address-updated', load)
+  document.addEventListener('visibilitychange', onVisibilityChange)
+  const node = promoEl.value
+  if (node) {
+    node.addEventListener('scroll', syncPromoPager, { passive: true })
+    if ('ResizeObserver' in window) {
+      promoResizeObserver = new ResizeObserver(syncPromoPager)
+      promoResizeObserver.observe(node)
+    }
+    syncPromoPager()
+  }
+  startPromoAuto()
+})
+onUnmounted(() => {
+  window.removeEventListener('zuzuxia:address-updated', load)
+  document.removeEventListener('visibilitychange', onVisibilityChange)
+  promoEl.value?.removeEventListener('scroll', syncPromoPager)
+  promoResizeObserver?.disconnect()
+  promoResizeObserver = null
+  stopPromoAuto()
+})
+watch(() => user.token, load)
 
 const reveal = reactive({ hero: false })
 onMounted(() => {
@@ -197,11 +309,11 @@ onMounted(() => {
     <section class="hero" :class="{ 'is-in': reveal.hero }">
       <div class="shell">
         <h1 class="hero-title">想用的好物，<br />按天租，不必买。</h1>
-        <p class="hero-sub">相机、帐篷、投影仪、乐器 —— 同城自提，用完即还。</p>
+        <p class="hero-sub">相机、帐篷、投影仪、乐器 —— 按天灵活租，用完即还。</p>
       </div>
 
       <div class="shell hero-rail-wrap">
-        <p v-if="busy" class="rail-note">正在取货…</p>
+        <p v-if="busy" class="rail-note">正在加载…</p>
         <div
           v-else
           ref="catEl"
@@ -223,7 +335,7 @@ onMounted(() => {
               <img
                 v-if="cat.art"
                 :src="cat.art"
-                :style="cat.scale ? { transform: `scale(${cat.scale})` } : null"
+                :style="cat.scale ? { '--art-scale': cat.scale } : null"
                 alt=""
                 loading="eager"
               />
@@ -276,18 +388,28 @@ onMounted(() => {
       type="error"
       :closable="false"
       show-icon
-      @click="load()"
-    />
+    >
+      <template #default>
+        <el-button link type="primary" size="small" @click="load()">重试</el-button>
+      </template>
+    </el-alert>
 
-    <!-- ③ 品类入口 -->
-    <section class="shell promo-section" aria-label="按品类选购">
+    <!-- ③ 品类入口（自动轮转推广卡） -->
+    <section
+      class="shell promo-section"
+      aria-label="按品类选购"
+      @mouseenter="pausePromo"
+      @mouseleave="resumePromo"
+      @focusin="pausePromo"
+      @focusout="resumePromo"
+    >
       <div class="promo-wrap">
         <div
           ref="promoEl"
           class="promo-rail"
           tabindex="0"
           role="group"
-          aria-label="活动推荐，可左右滚动"
+          aria-label="活动推荐，自动轮转且可左右切换"
           @keydown="promoKeydown"
         >
           <router-link
@@ -305,67 +427,33 @@ onMounted(() => {
             </span>
           </router-link>
         </div>
-        <button type="button" class="promo-nav promo-nav--prev" :disabled="!promoCanPrev" aria-label="上一组" @click="promoPrev">
+        <button type="button" class="promo-nav promo-nav--prev" aria-label="上一组" @click="promoPrev">
           <el-icon :size="22"><ArrowLeft /></el-icon>
         </button>
-        <button type="button" class="promo-nav promo-nav--next" :disabled="!promoCanNext" aria-label="下一组" @click="promoNext">
+        <button type="button" class="promo-nav promo-nav--next" aria-label="下一组" @click="promoNext">
           <el-icon :size="22"><ArrowRight /></el-icon>
         </button>
       </div>
+      <div v-if="promoPageCount > 1" class="promo-dots" role="tablist" aria-label="推荐轮播页码">
+        <button
+          v-for="n in promoPageCount"
+          :key="n"
+          type="button"
+          role="tab"
+          class="promo-dot"
+          :class="{ 'is-active': promoActivePage === n - 1 }"
+          :aria-selected="promoActivePage === n - 1"
+          :aria-label="`切换到第 ${n} 组推荐`"
+          @click="goPromoPage(n - 1)"
+        />
+      </div>
     </section>
 
-    <!-- ④ 热租榜 -->
-    <section class="shell rail-section">
-      <header class="rail-head">
-        <router-link class="rail-title" :to="{ path: '/items', query: { sort: 'hot' } }">
-          热租榜
-          <el-icon :size="16"><ArrowRight /></el-icon>
-        </router-link>
-        <div class="rail-arrows">
-          <button
-            type="button"
-            class="rail-arrow"
-            :disabled="!hotCanPrev"
-            aria-label="上一组"
-            @click="hotPrev"
-          >
-            <el-icon :size="24"><ArrowLeft /></el-icon>
-          </button>
-          <button
-            type="button"
-            class="rail-arrow"
-            :disabled="!hotCanNext"
-            aria-label="下一组"
-            @click="hotNext"
-          >
-            <el-icon :size="24"><ArrowRight /></el-icon>
-          </button>
-        </div>
-      </header>
-
-      <div v-if="busy" class="rail-skeleton">
-        <span v-for="n in 5" :key="n" class="skeleton-card" />
-      </div>
-      <div
-        v-else
-        ref="hotEl"
-        class="goods-rail"
-        :class="{ 'is-more': hotCanNext }"
-        tabindex="0"
-        role="group"
-        aria-label="热租榜，可左右滚动"
-        @keydown="hotKeydown"
-      >
-        <ItemCard v-for="item in hot" :key="item.id" :item="item" class="goods-rail-item" />
-      </div>
-      <p v-if="!busy && !hot.length" class="rail-note">热租榜还在攒，先去看看刚上架的闲置。</p>
-    </section>
-
-    <!-- ⑤ 刚上架 -->
+    <!-- ④ 最新上架 -->
     <section class="shell rail-section">
       <header class="rail-head">
         <router-link class="rail-title" :to="{ path: '/items', query: { sort: 'latest' } }">
-          刚上架
+          最新上架
           <el-icon :size="16"><ArrowRight /></el-icon>
         </router-link>
         <div class="rail-arrows">
@@ -400,12 +488,12 @@ onMounted(() => {
         :class="{ 'is-more': latestCanNext }"
         tabindex="0"
         role="group"
-        aria-label="刚上架，可左右滚动"
+        aria-label="最新上架，可左右滚动"
         @keydown="latestKeydown"
       >
         <ItemCard v-for="item in latest" :key="item.id" :item="item" class="goods-rail-item" />
       </div>
-      <p v-if="!busy && !latest.length" class="rail-note">暂时没有新上架，换个品类逛逛。</p>
+      <p v-if="!busy && !latest.length" class="rail-note">暂时没有最新上架，换个品类逛逛。</p>
     </section>
 
     <!-- ⑥ 按用途找 -->
@@ -414,24 +502,24 @@ onMounted(() => {
       <div class="scene-grid">
         <button
           v-for="scene in scenes"
-          :key="scene.keyword"
+          :key="scene.label"
           type="button"
           class="scene-tile"
-          @click="goKeyword(scene.keyword)"
+          @click="goScene(scene)"
         >
           <span class="scene-label">{{ scene.label }}</span>
           <span class="scene-hint">{{ scene.hint }}</span>
-          <span class="scene-count">{{ sceneCount(scene.keyword) }} 件在租</span>
+          <span class="scene-count">{{ sceneCount(scene) }} 件在租</span>
         </button>
       </div>
     </section>
 
-    <!-- ⑥-2 取件点 -->
+    <!-- ⑥-2 热门交接点 -->
     <section v-if="pickupSpots.length" class="shell spot-section" aria-labelledby="spot-title">
       <div class="section-head">
-        <h2 id="spot-title" class="section-title">取件点</h2>
+        <h2 id="spot-title" class="section-title">热门交接点</h2>
         <router-link class="section-more" to="/items">
-          全部取件点
+          浏览全部物品
           <el-icon :size="14"><ArrowRight /></el-icon>
         </router-link>
       </div>
@@ -443,7 +531,7 @@ onMounted(() => {
           :to="{ path: '/items', query: { keyword: spot.name } }"
         >
           <span class="spot-pin"><el-icon :size="16"><Location /></el-icon></span>
-          <span class="spot-name">{{ spot.name }}</span>
+          <span class="spot-name" :title="spot.name">{{ spot.name }}</span>
           <span class="spot-count">{{ spot.count }} 件可租</span>
         </router-link>
       </div>
@@ -455,16 +543,13 @@ onMounted(() => {
       <div class="panel-head">
         <p class="eyebrow-lead">怎么租</p>
         <h2 class="panel-title">四步，就能用上。</h2>
-        <p class="panel-sub">选好物、选日期、当面取件、归还退押。没有会员费，没有分期。</p>
+        <p class="panel-sub">选好物、定日期、当面验交、归还退押。按天计费，无会员费与隐性消费。</p>
       </div>
       <div class="step-grid">
         <article v-for="(step, i) in steps" :key="step.title" class="step-card" :class="'step-' + i">
           <span class="step-icon">
             <span class="step-pulse" aria-hidden="true" />
-            <svg class="step-orbit" viewBox="0 0 96 96" aria-hidden="true">
-              <circle class="orbit-track" cx="48" cy="48" r="43" />
-              <circle class="orbit-dot" cx="48" cy="5" r="3.4" />
-            </svg>
+            
             <el-icon :size="40" class="step-glyph"><component :is="step.icon" /></el-icon>
           </span>
           <p class="step-index">0{{ i + 1 }}</p>
@@ -489,8 +574,8 @@ onMounted(() => {
 
       <div class="guarantee-table" role="table" aria-label="平台保障对比">
         <div class="guarantee-head" role="row">
-          <span role="columnheader" />
-          <span class="guarantee-col guarantee-col--brand" role="columnheader" />
+          <span role="columnheader">保障项</span>
+          <span class="guarantee-col guarantee-col--brand" role="columnheader" aria-label="走租租侠" />
           <span class="guarantee-col" role="columnheader">私下转账</span>
         </div>
         <div class="guarantee-rows">
@@ -522,12 +607,12 @@ onMounted(() => {
     <section class="shell closing">
       <div class="closing-inner">
         <div class="closing-copy">
-          <h2>准备好租下第一件了吗？</h2>
-          <p>从一天到一个月，按你需要的时长租。归还确认后押金退回钱包余额。</p>
+          <h2>准备好开启第一单租赁了吗？</h2>
+          <p>从一天到一个月，按实际需要灵活租期，归还验收通过后押金原路退回钱包。</p>
         </div>
         <div class="closing-actions">
-          <router-link class="pill pill--brand" to="/items">挑好物下单</router-link>
-          <router-link class="pill pill--white" to="/favorites">看看我的收藏</router-link>
+          <router-link class="pill pill--brand" to="/items">浏览全部好物</router-link>
+          <router-link class="pill pill--white" to="/favorites">查看我的收藏</router-link>
         </div>
       </div>
     </section>
@@ -714,23 +799,18 @@ onMounted(() => {
   height: auto;
   object-fit: contain;
   transform-origin: bottom center;
+  transform: scale(var(--art-scale, 1.05)) translateY(-2px);
   transition: transform 0.45s cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 
 .cat-card:hover .cat-art img,
-.cat-card:focus-visible .cat-card:hover .cat-art,
-.cat-card:focus-visible .cat-art {
-  transform: translateY(-8px);
-}
-
-.cat-art img {
-  transform: scale(1.05) translateY(-2px);
+.cat-card:focus-visible .cat-art img {
+  transform: scale(calc(var(--art-scale, 1.05) * 1.04)) translateY(-8px);
 }
 
 .cat-copy {
   position: relative;
   z-index: 1;
-  min-height: 68px;
   min-height: 68px;
   display: flex;
   flex-direction: column;
@@ -805,6 +885,34 @@ onMounted(() => {
 }
 .promo-wrap {
   position: relative;
+}
+
+.promo-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.promo-dot {
+  width: 7px;
+  height: 7px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: #d8d8d8;
+  cursor: pointer;
+  transition: width 0.22s ease, background-color 0.22s ease;
+}
+
+.promo-dot:hover {
+  background: #a8a8a8;
+}
+
+.promo-dot.is-active {
+  width: 24px;
+  background: var(--ink-strong, #1d1d1d);
 }
 
 /* 悬浮才出现的翻页圆钮（参考站的做法） */
@@ -1067,6 +1175,7 @@ onMounted(() => {
 .rail-skeleton {
   display: flex;
   gap: 16px;
+  overflow: hidden;
 }
 
 .skeleton-card {
@@ -1149,58 +1258,32 @@ onMounted(() => {
 }
 
 /* ── 灰底板块 ── */
-.spot-section {
-  margin-top: 56px;
-}
-
-.spot-row {
-  display: grid;
-  grid-template-columns: repeat(8, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.spot-tile {
+.section-head {
   display: flex;
-  flex-direction: column;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.section-head .section-title {
+  margin: 0;
+}
+
+.section-more {
+  display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: 96px;
-  padding: 10px;
-  border-radius: 12px;
-  background: var(--surface);
-  text-align: center;
-  transition: background-color 0.16s ease;
-}
-
-.spot-tile:hover {
-  background: var(--brand-soft);
-}
-
-.spot-pin {
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  background: #fff;
-  color: var(--brand);
-}
-
-.spot-name {
-  font-size: 12.5px;
+  gap: 4px;
+  font-size: 13px;
   font-weight: 700;
-  line-height: 1.25;
   color: var(--ink);
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  text-decoration: none;
   white-space: nowrap;
+  transition: color 0.16s ease;
 }
 
-.spot-count {
-  font-size: 11px;
-  color: var(--muted);
+.section-more:hover {
+  color: var(--brand);
 }
 
 .spot-section {
@@ -1494,7 +1577,7 @@ onMounted(() => {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .step-glyph, .step-orbit, .step-pulse, .orbit-track, .orbit-dot, .step-icon::after { animation: none !important; }
+  .step-glyph, .step-orbit, .step-pulse, .orbit-track, .orbit-dot, .step-icon::before, .step-icon::after { animation: none !important; }
 }
 
 .step-index {
@@ -1731,6 +1814,10 @@ onMounted(() => {
   .scene-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+
+  .spot-row {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 860px) {
@@ -1890,6 +1977,10 @@ onMounted(() => {
 
   .scene-count {
     margin-top: 8px;
+  }
+
+  .spot-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .guarantee-copy span {

@@ -1,25 +1,165 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox, ElNotification } from 'element-plus'
+import { createStream } from '@/api/stream'
+import { chatApi } from '@/api/chat'
 import { useUserStore } from '@/stores/user'
+import { useAuthModalStore } from '@/stores/authModal'
 import { useFavoritesStore } from '@/stores/favorites'
+import { useFollowsStore } from '@/stores/follows'
 import { useSearchHistory } from '@/composables/useSearchHistory'
 import request from '@/api/request'
 import { itemArt } from '@/utils/storefront'
+import { avatarUrl } from '@/utils/constants'
+import AvatarUploader from '@/components/AvatarUploader.vue'
 import '@/styles/user-theme.css'
 
 const router = useRouter()
 const route = useRoute()
+const isMessages = computed(() => route.path === '/messages')
 const userStore = useUserStore()
+const authModal = useAuthModalStore()
 const favorites = useFavoritesStore()
+const follows = useFollowsStore()
 const { history, remember, clear } = useSearchHistory()
 
 const refreshFavorites = () => favorites.ensure(true).catch(() => {})
-watch(() => userStore.token, refreshFavorites, { immediate: true })
-onMounted(() => window.addEventListener('focus', refreshFavorites))
+const refreshFollows = () => follows.ensure(true, { silent: true }).catch(() => {})
+let lastFocusRefresh = 0
+let lastVisibilityRefresh = 0
 
-// 站内通知未读数：登录后拉一次，之后每 60 秒刷新，切页面也刷新
+function onWindowFocus() {
+  const now = Date.now()
+  if (now - lastFocusRefresh < 30000) return
+  lastFocusRefresh = now
+  refreshFavorites()
+  refreshFollows()
+  refreshUnread()
+  if (!isMessages.value) {
+    refreshChatUnread()
+  }
+  refreshDefaultAddress()
+}
+
+function onVisibilityChange() {
+  if (document.hidden || !userStore.isLogin) return
+  const now = Date.now()
+  if (now - lastVisibilityRefresh < 3000) return
+  lastVisibilityRefresh = now
+  refreshUnread()
+  if (!isMessages.value) {
+    refreshChatUnread()
+  }
+}
+
+// 聊天消息未读数：登录后拉一次，随 SSE / 聊天页实时同步，并每 60 秒兜底刷新
+const chatUnread = ref(0)
+let chatUnreadSeq = 0
+let chatUnreadTimer = null
+
+async function refreshChatUnread() {
+  clearTimeout(chatUnreadTimer)
+  chatUnreadTimer = null
+  const seq = ++chatUnreadSeq
+  if (!userStore.isLogin) { chatUnread.value = 0; return }
+  try {
+    const list = await chatApi.listConversations({ silent: true })
+    if (seq !== chatUnreadSeq) return
+    const rows = Array.isArray(list) ? list : []
+    chatUnread.value = rows.reduce((sum, c) => sum + (Number(c?.unreadCount) || 0), 0)
+  } catch {
+    // 静默刷新失败时保留原值，避免网络波动误清角标
+  }
+}
+
+function scheduleRefreshChatUnread(delay = 100) {
+  clearTimeout(chatUnreadTimer)
+  chatUnreadTimer = setTimeout(() => {
+    chatUnreadTimer = null
+    refreshChatUnread()
+  }, delay)
+}
+
+function onChatUnreadUpdated(event) {
+  const count = event?.detail?.count
+  if (typeof count === 'number' && Number.isFinite(count)) {
+    clearTimeout(chatUnreadTimer)
+    chatUnreadTimer = null
+    chatUnreadSeq++
+    chatUnread.value = Math.max(0, Math.floor(count))
+    return
+  }
+  refreshChatUnread()
+}
+
+let userStream = null
+
+function closeUserStream() {
+  if (userStream) {
+    userStream.close()
+    userStream = null
+  }
+}
+
+function connectUserStream() {
+  closeUserStream()
+  if (!userStore.isLogin) return
+  userStream = createStream({
+    onEvent(name, data) {
+      if (name === 'message') {
+        const myId = Number(userStore.userInfo?.id)
+        const fromSelf = myId && data?.senderId != null && Number(data.senderId) === myId
+        if (!fromSelf && !isMessages.value) {
+          scheduleRefreshChatUnread()
+        }
+      } else if (name === 'read') {
+        const myId = Number(userStore.userInfo?.id)
+        if (!myId || data?.userId == null || Number(data.userId) === myId) {
+          scheduleRefreshChatUnread(80)
+        }
+      } else if (name === 'recall' || name === 'conversation' || name === 'conversation_hidden') {
+        if (!isMessages.value) {
+          scheduleRefreshChatUnread()
+        }
+      } else if (name === 'item_audit') {
+        refreshUnread()
+        window.dispatchEvent(new CustomEvent('zuzuxia:item-audit-updated', { detail: data }))
+        window.dispatchEvent(new CustomEvent('zuzuxia:notifications-updated'))
+        const uid = Number(userStore.userInfo?.id)
+        if (data && uid && Number(data.ownerId) === uid) {
+          if (data.approved === true) {
+            ElNotification({
+              title: '物品审核通过',
+              message: data.message || `「${data.title || '物品'}」已通过审核并自动上架`,
+              type: 'success',
+              duration: 6000,
+              onClick: () => router.push('/items/mine')
+            })
+          } else if (data.approved === false) {
+            ElNotification({
+              title: '物品上架申请被驳回',
+              message: data.message || `「${data.title || '物品'}」未通过审核${data.auditReason ? `：${data.auditReason}` : ''}`,
+              type: 'warning',
+              duration: 8000,
+              onClick: () => router.push('/items/mine')
+            })
+          }
+        }
+      } else if (name === 'notification') {
+        refreshUnread()
+        window.dispatchEvent(new CustomEvent('zuzuxia:notifications-updated'))
+      }
+    },
+    onReconnect() {
+      refreshUnread()
+      refreshChatUnread()
+      window.dispatchEvent(new CustomEvent('zuzuxia:item-audit-updated', { detail: { reconnect: true } }))
+    }
+  })
+}
+
+// 站内通知未读数：登录后拉一次，之后每 60 秒刷新
 const unread = ref(0)
 let unreadTimer = null
 async function refreshUnread() {
@@ -29,11 +169,71 @@ async function refreshUnread() {
     unread.value = Number(data?.count) || 0
   } catch { unread.value = 0 }
 }
-watch(() => userStore.token, refreshUnread, { immediate: true })
-watch(() => route.fullPath, refreshUnread)
-onMounted(() => { unreadTimer = setInterval(refreshUnread, 60000); window.addEventListener('focus', refreshUnread) })
-onUnmounted(() => { if (unreadTimer) clearInterval(unreadTimer); window.removeEventListener('focus', refreshUnread) })
-onUnmounted(() => window.removeEventListener('focus', refreshFavorites))
+
+/* ── 当前默认地址（顶栏地址按钮展示所在地区，超长省略、悬停显示全部地区） ── */
+const defaultAddress = ref(null)
+async function refreshDefaultAddress() {
+  if (!userStore.isLogin) { defaultAddress.value = null; return }
+  try {
+    const list = await request.get('/addresses', { silent: true })
+    if (Array.isArray(list) && list.length) {
+      defaultAddress.value = list.find((a) => a.isDefault === 1 || a.isDefault === true) || list[0]
+    } else {
+      defaultAddress.value = null
+    }
+  } catch {
+    defaultAddress.value = null
+  }
+}
+const defaultRegion = computed(() => String(defaultAddress.value?.region || '').trim())
+const defaultRegionLabel = computed(() => defaultRegion.value || '地址信息')
+
+watch(() => userStore.token, () => {
+  refreshFavorites()
+  refreshFollows()
+  refreshUnread()
+  if (!isMessages.value) {
+    refreshChatUnread()
+  }
+  refreshDefaultAddress()
+  connectUserStream()
+}, { immediate: true })
+
+watch(isMessages, (now, prev) => {
+  if (prev && !now && userStore.isLogin) {
+    refreshChatUnread()
+  }
+})
+
+// 尽早注册聊天未读同步事件，避免子组件 Messages 先于父组件 onMounted 触发时漏接
+if (typeof window !== 'undefined') {
+  window.addEventListener('zuzuxia:chat-unread-updated', onChatUnreadUpdated)
+}
+
+onMounted(() => {
+  unreadTimer = setInterval(() => {
+    refreshUnread()
+    if (!isMessages.value) {
+      refreshChatUnread()
+    }
+  }, 60000)
+  window.addEventListener('focus', onWindowFocus)
+  document.addEventListener('visibilitychange', onVisibilityChange)
+  window.addEventListener('zuzuxia:notifications-updated', refreshUnread)
+  window.addEventListener('zuzuxia:address-updated', refreshDefaultAddress)
+})
+onUnmounted(() => {
+  closeUserStream()
+  if (unreadTimer) clearInterval(unreadTimer)
+  clearTimeout(chatUnreadTimer)
+  clearTimeout(suggestTimer)
+  document.body.style.overflow = ''
+  window.removeEventListener('focus', onWindowFocus)
+  document.removeEventListener('visibilitychange', onVisibilityChange)
+  window.removeEventListener('zuzuxia:notifications-updated', refreshUnread)
+  window.removeEventListener('zuzuxia:chat-unread-updated', onChatUnreadUpdated)
+  window.removeEventListener('zuzuxia:address-updated', refreshDefaultAddress)
+})
 
 /* ── 分类（后端真数据，导航与巨幕面板共用） ── */
 const categories = ref([])
@@ -49,9 +249,9 @@ const navCategories = computed(() => categories.value.slice(0, 6))
 
 /* 快捷场景：把关键词搜索变成可发现的入口 */
 const scenes = [
-  { label: '毕业季拍摄', keyword: '相机' },
-  { label: '邛海露营', keyword: '帐篷' },
-  { label: '宿舍健身', keyword: '哑铃' },
+  { label: '旅行拍摄', keyword: '相机' },
+  { label: '户外露营', keyword: '帐篷' },
+  { label: '居家健身', keyword: '哑铃' },
   { label: '周末观影', keyword: '投影仪' }
 ]
 
@@ -91,6 +291,9 @@ onUnmounted(() => {
 const keyword = ref('')
 const searchOpen = ref(false)
 const hotWords = ['相机', '投影仪', '帐篷', '吉他', 'Switch', '自行车']
+const searchRoot = ref(null)
+const searchInput = ref(null)
+const activeIndex = ref(-1)
 
 /* 输入即联想：防抖 200ms 查接口，和参考站的实时联想一致 */
 const suggestions = ref([])
@@ -98,19 +301,27 @@ const searching = ref(false)
 let suggestTimer = null
 let suggestSeq = 0
 
+const activeOptionId = computed(() =>
+  activeIndex.value >= 0 ? `search-suggest-${activeIndex.value}` : undefined
+)
+
 watch(keyword, (value) => {
   clearTimeout(suggestTimer)
+  activeIndex.value = -1
   const word = value.trim()
+  // 关键词一变就立刻占号：在途的旧请求回来时序号已失效，不会覆盖新输入
+  const seq = ++suggestSeq
   if (!word) {
     suggestions.value = []
     searching.value = false
     return
   }
+  // 先清掉上一次的结果，避免「输入的是新词、列出来的是旧词」的错配
+  suggestions.value = []
   searching.value = true
   suggestTimer = setTimeout(async () => {
-    const seq = ++suggestSeq
     try {
-      const data = await request.get('/items', { params: { keyword: word, size: 5 } })
+      const data = await request.get('/items', { params: { keyword: word, size: 5 }, silent: true })
       if (seq === suggestSeq) suggestions.value = data.list || []
     } catch {
       if (seq === suggestSeq) suggestions.value = []
@@ -120,11 +331,20 @@ watch(keyword, (value) => {
   }, 200)
 })
 
+function openSearch() {
+  searchOpen.value = true
+}
+
+function closeSearch() {
+  searchOpen.value = false
+  activeIndex.value = -1
+}
+
 function submitSearch(word) {
   const value = (word ?? keyword.value).trim()
   if (!value) return
   remember(value)
-  searchOpen.value = false
+  closeSearch()
   router.push({ path: '/items', query: { keyword: value } })
 }
 
@@ -132,6 +352,62 @@ function pickWord(word) {
   keyword.value = word
   submitSearch(word)
 }
+
+function clearKeyword() {
+  keyword.value = ''
+  activeIndex.value = -1
+  // 清空后留在面板里继续给历史/热词，而不是把面板一并收起
+  searchOpen.value = true
+  searchInput.value?.focus()
+}
+
+function openSuggestion(index) {
+  const item = suggestions.value[index]
+  if (!item) return
+  remember(keyword.value.trim())
+  closeSearch()
+  router.push('/items/' + item.id)
+}
+
+/* 点击联想项：跳转由 router-link 负责，这里只记历史；
+   面板的收起交给路由变化监听，避免在点击瞬间卸载节点 */
+function rememberKeyword() {
+  const value = keyword.value.trim()
+  if (value) remember(value)
+}
+
+function onSearchKeydown(event) {
+  if (event.key === 'Escape') {
+    closeSearch()
+    searchInput.value?.blur()
+    return
+  }
+  if (event.key === 'ArrowDown') {
+    event.preventDefault()
+    searchOpen.value = true
+    if (!suggestions.value.length) return
+    activeIndex.value = (activeIndex.value + 1) % suggestions.value.length
+    return
+  }
+  if (event.key === 'ArrowUp') {
+    event.preventDefault()
+    if (!suggestions.value.length) return
+    activeIndex.value = activeIndex.value <= 0 ? suggestions.value.length - 1 : activeIndex.value - 1
+    return
+  }
+  if (event.key === 'Enter' && activeIndex.value >= 0) {
+    event.preventDefault()
+    openSuggestion(activeIndex.value)
+  }
+}
+
+// 键盘高亮时把该项滚进可视区（小屏面板有最大高度）
+watch(activeIndex, (index) => {
+  if (index < 0) return
+  requestAnimationFrame(() => {
+    searchRoot.value?.querySelector('.suggest-item.is-active')?.scrollIntoView({ block: 'nearest' })
+  })
+})
 
 function goCategory(id) {
   closeMega()
@@ -153,9 +429,28 @@ watch(
   }
 )
 
-function onSearchBlur() {
-  setTimeout(() => (searchOpen.value = false), 120)
+/**
+ * 面板收起规则：
+ *   1) 焦点明确移到搜索容器外的另一个元素（如 Tab 走开）→ 关闭；
+ *   2) 指针按下落在容器外 → 关闭。
+ * 不再用「blur 后 setTimeout 120ms」的写法：那个延时器无法区分
+ * 「点击输入框自己」「点清空按钮」「点联想项」，会把这些动作判成"已离开"，
+ * 表现就是点了没反应、面板闪一下消失、输入框有焦点却不显示建议。
+ */
+function onSearchFocusOut(event) {
+  if (!event.relatedTarget) return
+  if (searchRoot.value?.contains(event.relatedTarget)) return
+  closeSearch()
 }
+
+function onDocumentPointerDown(event) {
+  if (!searchOpen.value) return
+  if (searchRoot.value?.contains(event.target)) return
+  closeSearch()
+}
+
+onMounted(() => document.addEventListener('pointerdown', onDocumentPointerDown, true))
+onUnmounted(() => document.removeEventListener('pointerdown', onDocumentPointerDown, true))
 
 /* ── 头部随滚动收起/露出（与参考站一致） ── */
 const tucked = ref(false)
@@ -168,6 +463,8 @@ function onScroll() {
   } else if (y > lastY + 6) {
     tucked.value = true
     if (megaOpen.value) megaOpen.value = false
+    // 头部整体上移时搜索面板会跟着飘在半空，直接收起
+    if (searchOpen.value) closeSearch()
   } else if (y < lastY - 6) {
     tucked.value = false
   }
@@ -180,12 +477,38 @@ onUnmounted(() => window.removeEventListener('scroll', onScroll))
 /* ── 移动端抽屉菜单 ── */
 const sheetOpen = ref(false)
 
+watch(sheetOpen, (open) => {
+  document.body.style.overflow = open ? 'hidden' : ''
+})
+
 watch(
   () => route.fullPath,
   () => (sheetOpen.value = false)
 )
 
-/* ── 账户菜单 ── */
+watch(
+  () => authModal.visible,
+  (open) => {
+    if (open) {
+      sheetOpen.value = false
+      closeMega()
+      closeSearch()
+    }
+  }
+)
+
+/* ── 账户菜单与登录弹窗 ── */
+const avatarOpen = ref(false)
+
+function openLogin() {
+  authModal.open()
+}
+
+function openLoginFromSheet() {
+  sheetOpen.value = false
+  authModal.open()
+}
+
 async function handleCommand(command) {
   if (command === 'logout') {
     try {
@@ -195,94 +518,126 @@ async function handleCommand(command) {
     }
     userStore.logout()
     ElMessage.success('已退出登录')
-    router.push('/login')
+    if (route.meta.requiresAuth !== false) {
+      router.push('/')
+    }
   } else if (command === 'profile') {
     router.push('/profile')
+  } else if (command === 'avatar') {
+    avatarOpen.value = true
   } else if (command === 'wallet') {
     router.push('/wallet')
   } else if (command === 'admin') {
     router.push('/admin')
   } else if (command === 'orders') {
     router.push('/orders')
+  } else if (command === 'messages') {
+    router.push('/messages')
+  } else if (command === 'follows') {
+    router.push('/follows')
   }
 }
 
-const footerColumns = [
+const footerColumns = computed(() => [
   {
     title: '租租侠',
     items: [
-      { label: '平台介绍', to: '/' },
-      { label: '使用指南', to: '/items' },
-      { label: '信用体系', to: '/credit/1' },
-      { label: '安全保障', to: '/items' }
+      { label: '平台介绍', to: '/help/about' },
+      { label: '使用指南', to: '/help/guide' },
+      { label: '信用体系', to: '/help/credit' },
+      { label: '安全保障', to: '/help/safety' }
     ]
   },
   {
     title: '租东西',
     items: [
-      { label: '热门好物', to: '/items?sort=hot' },
+      { label: '大家都在看', to: '/popular' },
       { label: '全部物品', to: '/items' },
       { label: '发布闲置', to: '/publish' },
-      { label: '我的收藏', to: '/favorites' }
+      { label: '我的收藏', to: '/favorites' },
+      { label: '我的关注', to: '/follows' }
     ]
   },
   {
     title: '帮助',
     items: [
-      { label: '租赁流程', to: '/items' },
-      { label: '押金说明', to: '/items' },
-      { label: '归还与验收', to: '/orders' },
-      { label: '争议处理', to: '/orders' }
+      { label: '租赁流程', to: '/help/rental-flow' },
+      { label: '押金说明', to: '/help/deposit' },
+      { label: '归还与验收', to: '/help/return' },
+      { label: '争议处理', to: '/help/dispute' }
     ]
   }
-]
+])
 </script>
 
 <template>
-  <el-container class="user-layout">
+  <el-container class="user-layout" :class="{ 'user-layout--messages': isMessages }">
     <a class="skip-link" href="#main">跳到主要内容</a>
 
     <!-- ② 主栏 -->
-    <header class="masthead" :class="{ 'is-open': megaOpen, 'is-tucked': tucked && !megaOpen }" @mouseleave="megaOpen && closeMegaSoon()">
+    <header class="masthead" :class="{ 'is-open': megaOpen, 'is-tucked': tucked && !megaOpen && !isMessages }" @mouseleave="megaOpen && closeMegaSoon()">
       <div class="shell masthead-row">
         <router-link class="logo" to="/" aria-label="租租侠首页">
           <img class="logo-mark" src="/logo-192.png" alt="" />
           <span class="logo-word">租租侠</span>
         </router-link>
 
-        <div class="masthead-search">
+        <div ref="searchRoot" class="masthead-search" @focusout="onSearchFocusOut">
           <form class="search-box" role="search" @submit.prevent="submitSearch()">
             <el-icon class="search-icon"><Search /></el-icon>
             <input
+              ref="searchInput"
               v-model="keyword"
               type="search"
               class="search-input"
+              role="combobox"
               aria-label="搜索物品"
+              aria-autocomplete="list"
+              aria-controls="header-search-panel"
+              :aria-expanded="searchOpen"
+              :aria-activedescendant="activeOptionId"
               placeholder="搜一搜：相机、帐篷、投影仪…"
-              @click="searchOpen = true"
-              @input="searchOpen = true"
-              @keydown.down.prevent="searchOpen = true"
-              @blur="onSearchBlur"
+              autocomplete="off"
+              @focus="openSearch"
+              @click="openSearch"
+              @input="openSearch"
+              @keydown="onSearchKeydown"
             />
             <button
               v-if="keyword"
               type="button"
               class="search-clear"
               aria-label="清空搜索"
-              @click="keyword = ''"
+              @mousedown.prevent
+              @click="clearKeyword"
             >
               <el-icon><Close /></el-icon>
             </button>
           </form>
 
           <transition name="drop">
-            <div v-if="searchOpen" class="search-panel">
+            <div
+              v-if="searchOpen"
+              id="header-search-panel"
+              class="search-panel"
+              :role="keyword.trim() ? 'listbox' : 'region'"
+              aria-label="搜索建议"
+            >
               <!-- 有输入：实时联想结果 -->
               <template v-if="keyword.trim()">
                 <p class="search-group-title">{{ searching ? '正在找…' : '搜索结果' }}</p>
                 <ul v-if="suggestions.length" class="suggest-list">
-                  <li v-for="item in suggestions" :key="item.id">
-                    <router-link class="suggest-item" :to="'/items/' + item.id" @click="searchOpen = false">
+                  <li v-for="(item, index) in suggestions" :key="item.id" role="presentation">
+                    <router-link
+                      :id="`search-suggest-${index}`"
+                      class="suggest-item"
+                      :class="{ 'is-active': activeIndex === index }"
+                      role="option"
+                      :aria-selected="activeIndex === index"
+                      :to="'/items/' + item.id"
+                      @mouseenter="activeIndex = index"
+                      @click="rememberKeyword"
+                    >
                       <img :src="itemArt(item)" :alt="item.title" />
                       <span class="suggest-copy">
                         <strong>{{ item.title }}</strong>
@@ -340,36 +695,59 @@ const footerColumns = [
 
           <span class="action-divider" aria-hidden="true" />
 
-          <router-link
-            class="city-pill"
-            to="/items"
-            title="当前仅支持西昌同城自提，点击查看全部物品"
-          >
-            <el-icon><Location /></el-icon>
-            西昌
-          </router-link>
-
-          <router-link class="icon-btn" to="/favorites" aria-label="我的收藏">
-            <el-icon :size="20"><Star /></el-icon>
-            <span v-if="favorites.state.ids.size" class="icon-count tabular-nums">
-              {{ favorites.state.ids.size }}
+          <el-tooltip placement="bottom" :show-after="120">
+            <template #content>
+              <span class="city-tooltip-content">
+                {{ defaultRegion || '地址信息：管理收件人、电话与地址' }}
+              </span>
+            </template>
+            <span class="city-pill-wrap">
+              <router-link
+                class="city-pill"
+                to="/address"
+                :aria-label="defaultRegion ? `所在地区：${defaultRegion}` : '地址信息：管理收件人、电话与地址'"
+              >
+                <el-icon class="city-pill-icon"><Location /></el-icon>
+                <span class="city-pill-text">{{ defaultRegionLabel }}</span>
+              </router-link>
             </span>
+          </el-tooltip>
+
+          <router-link class="icon-btn icon-btn--desktop" to="/favorites" title="我的收藏" aria-label="我的收藏">
+            <el-icon :size="20"><Star /></el-icon>
           </router-link>
 
-          <router-link class="icon-btn" to="/orders" aria-label="订单中心">
+          <router-link class="icon-btn icon-btn--desktop" to="/follows" title="我的关注" aria-label="我的关注">
+            <el-icon :size="20"><User /></el-icon>
+          </router-link>
+
+          <router-link class="icon-btn icon-btn--desktop" to="/orders" title="订单中心" aria-label="订单中心">
             <el-icon :size="20"><ShoppingBag /></el-icon>
           </router-link>
 
-          <router-link class="icon-btn" to="/notifications" aria-label="站内通知">
+          <router-link
+            class="icon-btn"
+            to="/messages"
+            title="消息"
+            :aria-label="chatUnread ? `消息（${chatUnread} 条未读）` : '消息'"
+          >
+            <el-icon :size="20"><ChatDotRound /></el-icon>
+            <span v-if="chatUnread" class="icon-count tabular-nums">{{ chatUnread > 99 ? '99+' : chatUnread }}</span>
+          </router-link>
+
+          <router-link
+            class="icon-btn"
+            to="/notifications"
+            title="站内通知"
+            :aria-label="unread ? `站内通知（${unread} 条未读）` : '站内通知'"
+          >
             <el-icon :size="20"><Bell /></el-icon>
             <span v-if="unread" class="icon-count tabular-nums">{{ unread > 99 ? '99+' : unread }}</span>
           </router-link>
 
           <el-dropdown v-if="userStore.isLogin" trigger="click" @command="handleCommand">
             <button type="button" class="account-btn" aria-label="账户菜单">
-              <el-avatar :size="30" :src="userStore.userInfo?.avatar">
-                {{ userStore.nickname.charAt(0) }}
-              </el-avatar>
+              <el-avatar :size="30" :src="avatarUrl(userStore.userInfo?.avatar)" />
             </button>
             <template #dropdown>
               <el-dropdown-menu>
@@ -377,10 +755,17 @@ const footerColumns = [
                   <span class="account-name">{{ userStore.nickname }}</span>
                 </el-dropdown-item>
                 <el-dropdown-item command="profile">个人中心</el-dropdown-item>
+                <el-dropdown-item command="avatar">更换头像</el-dropdown-item>
+                <el-dropdown-item command="follows">
+                  我的关注<template v-if="follows.count"> · {{ follows.count }}</template>
+                </el-dropdown-item>
                 <el-dropdown-item command="wallet">
                   我的钱包 · ¥{{ userStore.balance.toFixed(2) }}
                 </el-dropdown-item>
                 <el-dropdown-item command="orders">订单中心</el-dropdown-item>
+                <el-dropdown-item command="messages">
+                  消息<template v-if="chatUnread"> · {{ chatUnread > 99 ? '99+' : chatUnread }}</template>
+                </el-dropdown-item>
                 <el-dropdown-item v-if="userStore.isAdmin" command="admin" divided>
                   管理后台
                 </el-dropdown-item>
@@ -388,7 +773,12 @@ const footerColumns = [
               </el-dropdown-menu>
             </template>
           </el-dropdown>
-          <router-link v-else class="pill pill--brand pill--sm" to="/login">登录</router-link>
+          <button
+            v-else
+            type="button"
+            class="pill pill--brand pill--sm"
+            @click="openLogin"
+          >登录</button>
 
           <button
             type="button"
@@ -428,8 +818,8 @@ const footerColumns = [
 
           <span class="catnav-spacer" />
 
-          <router-link class="catnav-link catnav-link--accent" to="/items?sort=hot">热租榜</router-link>
-          <router-link class="catnav-link catnav-link--accent" to="/items?sort=latest">刚上架</router-link>
+          <router-link class="catnav-link catnav-link--accent" to="/popular">大家都在看</router-link>
+          <router-link class="catnav-link catnav-link--accent" to="/items?sort=latest">最新上架</router-link>
         </div>
       </nav>
 
@@ -447,7 +837,6 @@ const footerColumns = [
               <ul class="mega-list">
                 <li v-for="cat in categories" :key="cat.id">
                   <button type="button" class="mega-item" @click="goCategory(cat.id)">
-                    <span class="mega-dot" :style="{ background: `hsl(${(cat.id * 47) % 360} 84% 58%)` }" />
                     {{ cat.name }}
                   </button>
                 </li>
@@ -489,29 +878,68 @@ const footerColumns = [
           <router-link class="pill pill--ghost" to="/items">全部物品</router-link>
         </div>
 
-        <div class="sheet-city">
-          <el-icon><Location /></el-icon>
-          当前城市 · 西昌（同城自提）
-        </div>
+        <el-tooltip placement="bottom" :show-after="120" :disabled="!defaultRegion">
+          <template #content>
+            <span class="city-tooltip-content">{{ defaultRegion }}</span>
+          </template>
+          <span class="sheet-city-wrap">
+            <router-link
+              class="sheet-city"
+              to="/address"
+              :aria-label="defaultRegion ? `所在地区：${defaultRegion}` : '地址信息：管理收件人、电话与地址'"
+            >
+              <el-icon class="sheet-city-icon"><Location /></el-icon>
+              <span class="sheet-city-text">{{ defaultRegionLabel }}</span>
+              <el-icon :size="13" class="sheet-chevron"><ArrowRight /></el-icon>
+            </router-link>
+          </span>
+        </el-tooltip>
 
         <router-link
+          v-if="userStore.isLogin"
           class="sheet-account"
-          :to="userStore.isLogin ? '/profile' : '/login'"
+          to="/profile"
         >
-          <el-avatar :size="38" :src="userStore.userInfo?.avatar">
-            {{ userStore.isLogin ? userStore.nickname.charAt(0) : '登' }}
-          </el-avatar>
+          <el-avatar :size="38" :src="avatarUrl(userStore.userInfo?.avatar)" />
           <span class="sheet-account-copy">
-            <strong>{{ userStore.isLogin ? userStore.nickname : '登录 / 注册' }}</strong>
-            <span>{{ userStore.isLogin ? '余额 ¥' + userStore.balance.toFixed(2) : '登录后可收藏、下单与出租' }}</span>
+            <strong>{{ userStore.nickname }}</strong>
+            <span>余额 ¥{{ userStore.balance.toFixed(2) }}</span>
           </span>
           <el-icon :size="14" class="sheet-chevron"><ArrowRight /></el-icon>
         </router-link>
+        <button
+          v-else
+          type="button"
+          class="sheet-account sheet-account--btn"
+          @click="openLoginFromSheet"
+        >
+          <span class="sheet-login-icon"><el-icon :size="18"><User /></el-icon></span>
+          <span class="sheet-account-copy">
+            <strong>登录 / 注册</strong>
+            <span>登录后可收藏、下单与出租</span>
+          </span>
+          <el-icon :size="14" class="sheet-chevron"><ArrowRight /></el-icon>
+        </button>
 
         <nav class="sheet-nav" aria-label="移动端导航">
           <router-link to="/favorites">我的收藏<el-icon :size="13" class="sheet-chevron"><ArrowRight /></el-icon></router-link>
+          <router-link to="/follows">我的关注<el-icon :size="13" class="sheet-chevron"><ArrowRight /></el-icon></router-link>
           <router-link to="/orders">订单中心<el-icon :size="13" class="sheet-chevron"><ArrowRight /></el-icon></router-link>
+          <router-link to="/messages">
+            消息
+            <span v-if="chatUnread" class="sheet-badge tabular-nums">{{ chatUnread > 99 ? '99+' : chatUnread }}</span>
+            <el-icon :size="13" class="sheet-chevron"><ArrowRight /></el-icon>
+          </router-link>
+          <router-link to="/notifications">
+            站内通知
+            <span v-if="unread" class="sheet-badge tabular-nums">{{ unread > 99 ? '99+' : unread }}</span>
+            <el-icon :size="13" class="sheet-chevron"><ArrowRight /></el-icon>
+          </router-link>
           <router-link to="/wallet">我的钱包<el-icon :size="13" class="sheet-chevron"><ArrowRight /></el-icon></router-link>
+          <router-link v-if="userStore.isAdmin" to="/admin">管理后台<el-icon :size="13" class="sheet-chevron"><ArrowRight /></el-icon></router-link>
+          <button v-if="userStore.isLogin" type="button" class="sheet-logout" @click="sheetOpen = false; handleCommand('logout')">
+            退出登录
+          </button>
         </nav>
 
         <p class="sheet-title">按品类逛</p>
@@ -526,22 +954,28 @@ const footerColumns = [
     </transition>
 
     <!-- ④ 内容 -->
-    <el-main id="main" class="main" :class="{ 'main--flush': route.path === '/' }">
-      <router-view />
+    <el-main id="main" class="main" :class="{ 'main--flush': route.path === '/', 'main--messages': isMessages }">
+      <router-view v-slot="{ Component, route: currentRoute }">
+        <Transition name="page-fade" mode="out-in">
+          <div :key="currentRoute.path" class="route-stage" :class="{ 'route-stage--messages': isMessages }">
+            <component :is="Component" />
+          </div>
+        </Transition>
+      </router-view>
     </el-main>
 
     <!-- ⑤ 帮助引导条 -->
-    <section class="shell invite-strip">
+    <section v-if="!isMessages" class="shell invite-strip">
       <span class="invite-icon"><el-icon :size="18"><Service /></el-icon></span>
       <div class="invite-copy">
-        <p class="invite-title">押金怎么退、东西坏了怎么办？</p>
-        <p class="invite-sub">常见问题都写清楚了；说不明白的，直接找客服。</p>
+        <p class="invite-title">押金如何退还、物品损坏怎么处理？</p>
+        <p class="invite-sub">押金由平台托管，归还验收通过后原路退回；遇到异常可在订单中发起争议处理。</p>
       </div>
-      <router-link class="pill pill--dark pill--sm" to="/orders">找客服</router-link>
+      <router-link class="pill pill--dark pill--sm" to="/orders">前往订单中心</router-link>
     </section>
 
     <!-- ⑥ 页脚 -->
-    <footer class="site-footer">
+    <footer v-if="!isMessages" class="site-footer">
       <div class="shell">
         <div class="footer-grid">
           <div v-for="col in footerColumns" :key="col.title" class="footer-col">
@@ -556,16 +990,16 @@ const footerColumns = [
               <el-icon><ChatDotRound /></el-icon>
               客服在线 9:00–22:00
             </span>
-            <span class="footer-select">
+            <router-link class="footer-select footer-select--link" to="/address">
               <el-icon><Location /></el-icon>
-              西昌 · 同城自提
-            </span>
+              地址信息
+            </router-link>
           </div>
         </div>
 
         <div class="footer-help">
-          <span>有问题想问人？</span>
-          <router-link class="pill pill--ghost pill--sm" to="/orders">联系客服</router-link>
+          <span>需要协助处理订单？</span>
+          <router-link class="pill pill--ghost pill--sm" to="/orders">前往订单中心</router-link>
         </div>
 
         <div class="footer-bottom">
@@ -574,12 +1008,17 @@ const footerColumns = [
             租租侠 © 2026
           </span>
           <span class="footer-legal">
-            <router-link to="/">用户协议</router-link>
-            <router-link to="/">隐私说明</router-link>
+            <router-link to="/help/terms">用户协议</router-link>
+            <router-link to="/help/privacy">隐私说明</router-link>
           </span>
         </div>
       </div>
     </footer>
+
+    <!-- ⑧ 更换头像：从账户菜单直接弹出，改完站内所有头像立即同步 -->
+    <el-dialog v-model="avatarOpen" title="更换头像" width="420px" align-center>
+      <AvatarUploader :size="104" vertical />
+    </el-dialog>
   </el-container>
 </template>
 
@@ -589,6 +1028,17 @@ const footerColumns = [
   flex-direction: column;
   min-height: 100vh;
   background: #fff;
+}
+
+.user-layout--messages {
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.user-layout--messages .masthead {
+  flex: none;
 }
 
 .skip-link {
@@ -662,7 +1112,7 @@ const footerColumns = [
 
 .search-box {
   display: flex;
-  flex: 0 0 448px;
+  width: 100%;
   align-items: center;
   height: 48px;
   padding: 0 8px 0 18px;
@@ -685,7 +1135,8 @@ const footerColumns = [
   flex: 1 1 auto;
   min-width: 0;
   height: 100%;
-  padding: 0 8px;
+  /* 左侧留出 10px：放大镜与输入文字之间不能贴死 */
+  padding: 0 8px 0 10px;
   border: 0;
   outline: none;
   background: transparent;
@@ -695,7 +1146,7 @@ const footerColumns = [
 }
 
 .search-input::placeholder {
-  color: #9a9a9a;
+  color: #737373;
 }
 
 .search-input::-webkit-search-cancel-button {
@@ -720,6 +1171,8 @@ const footerColumns = [
   right: 0;
   top: calc(100% + 8px);
   z-index: 5;
+  max-height: min(70vh, 520px);
+  overflow-y: auto;
   padding: 18px 18px 6px;
   background: #fff;
   border: 1px solid var(--line);
@@ -783,7 +1236,8 @@ const footerColumns = [
   border-radius: 12px;
 }
 
-.suggest-item:hover {
+.suggest-item:hover,
+.suggest-item.is-active {
   background: var(--surface);
 }
 
@@ -896,10 +1350,16 @@ const footerColumns = [
   background: var(--line-strong);
 }
 
+.city-pill-wrap {
+  display: inline-flex;
+  min-width: 0;
+}
+
 .city-pill {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  max-width: 156px;
   height: 32px;
   padding: 0 12px;
   border-radius: var(--radius-pill);
@@ -910,6 +1370,25 @@ const footerColumns = [
   text-decoration: none;
   cursor: pointer;
   transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.city-pill-icon {
+  flex: none;
+}
+
+.city-pill-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.city-tooltip-content {
+  display: block;
+  max-width: 280px;
+  line-height: 1.5;
+  white-space: normal;
+  word-break: break-word;
 }
 
 .city-pill:hover {
@@ -940,7 +1419,7 @@ const footerColumns = [
   height: 16px;
   padding: 0 4px;
   border-radius: 8px;
-  background: #5c1a24;
+  background: var(--brand);
   color: #fff;
   font-size: 10px;
   font-weight: 700;
@@ -997,6 +1476,10 @@ const footerColumns = [
   gap: 10px;
 }
 
+.sheet-city-wrap {
+  display: block;
+}
+
 .sheet-city {
   display: flex;
   align-items: center;
@@ -1009,6 +1492,17 @@ const footerColumns = [
   color: var(--ink);
 }
 
+.sheet-city-icon {
+  flex: none;
+}
+
+.sheet-city-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .sheet-account {
   display: flex;
   align-items: center;
@@ -1016,6 +1510,25 @@ const footerColumns = [
   padding: 12px 14px;
   border-radius: 14px;
   background: var(--surface);
+}
+
+.sheet-account--btn {
+  width: 100%;
+  border: 0;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sheet-login-icon {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--brand);
+  color: #fff;
+  flex: none;
 }
 
 .sheet-account-copy {
@@ -1037,7 +1550,22 @@ const footerColumns = [
   color: var(--muted);
 }
 
+.sheet-badge {
+  margin-left: 8px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--brand);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+
 .sheet-chevron {
+  flex: none;
   margin-left: auto;
   color: var(--subtle);
 }
@@ -1104,6 +1632,15 @@ const footerColumns = [
 .account-name {
   font-weight: 700;
   color: var(--ink);
+}
+
+/* 头像背景统一清爽白底，确保默认程序 Logo 与自定义头像边缘干净 */
+.account-btn :deep(.el-avatar),
+.sheet-account :deep(.el-avatar) {
+  background: #fff;
+  border: 1px solid var(--line);
+  color: var(--brand);
+  font-weight: 700;
 }
 
 /* ── 品类导航 ── */
@@ -1277,6 +1814,26 @@ const footerColumns = [
   padding: 0;
 }
 
+.main--messages {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 30px var(--gutter) 18px;
+  overflow: hidden;
+}
+
+.route-stage {
+  width: 100%;
+}
+
+.route-stage--messages {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 /* ── 发布条 ── */
 /* ── 页脚 ── */
 .site-footer {
@@ -1324,6 +1881,14 @@ const footerColumns = [
   gap: 8px;
   font-size: 13.5px;
   color: var(--muted);
+}
+
+.footer-select--link {
+  transition: color 0.16s ease;
+}
+
+.footer-select--link:hover {
+  color: var(--brand);
 }
 
 .footer-help {
@@ -1405,6 +1970,7 @@ const footerColumns = [
 
   .action-text,
   .action-divider,
+  .city-pill-wrap,
   .city-pill {
     display: none;
   }
@@ -1424,20 +1990,29 @@ const footerColumns = [
     display: none;
   }
 
-  /* 参考站小屏把横向类目条收进菜单 */
-  .catnav {
-    display: none;
-  }
-
-  .catnav-row {
-    padding-right: 28px;
-    mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 76px), transparent 100%);
+  .sheet-logout {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    padding: 13px 4px;
+    border: 0;
+    background: none;
+    color: var(--brand);
+    font: inherit;
+    font-size: 14.5px;
+    font-weight: 700;
+    text-align: left;
+    cursor: pointer;
   }
 
   .masthead-row {
     height: auto;
     padding-block: 12px;
     flex-wrap: wrap;
+  }
+
+  .main--messages {
+    padding: 8px var(--gutter) 12px;
   }
 
   .logo-word {
@@ -1478,6 +2053,10 @@ const footerColumns = [
 }
 
 @media (max-width: 560px) {
+  .icon-btn--desktop {
+    display: none;
+  }
+
   .footer-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

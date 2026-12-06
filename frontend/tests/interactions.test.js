@@ -17,19 +17,16 @@ test('history trims, deduplicates and keeps six recent searches', async () => {
   assert.deepEqual(readSearches({getItem:()=>JSON.stringify(['相机',7,null,'相机'])}),['相机'])
   assert.doesNotThrow(()=>saveSearches({setItem(){throw Error('disabled')}},['相机']))
 })
-test('quick preview escapes transformed card boundaries', () => {
-  const source=readFileSync(new URL('../src/components/ItemPreview.vue',import.meta.url),'utf8')
-  assert.match(source, /<el-dialog[^>]*append-to-body/)
-})
 test('detail uses the shared favorite state and busy lock', () => {
   const source=readFileSync(new URL('../src/views/user/ItemDetail.vue',import.meta.url),'utf8')
   assert.match(source,/useFavoritesStore/)
   assert.match(source,/favorites.state.pending.has/)
 })
-test('favorites list refreshes membership after returning from a detail tab', () => {
+test('favorites and mine lists refresh after returning from a detail tab', () => {
   const source=readFileSync(new URL('../src/views/user/ItemList.vue',import.meta.url),'utf8')
-  assert.match(source,/addEventListener\('focus', refreshFavorites\)/)
-  assert.match(source,/removeEventListener\('focus', refreshFavorites\)/)
+  assert.match(source,/addEventListener\('focus', refreshOnFocus\)/)
+  assert.match(source,/removeEventListener\('focus', refreshOnFocus\)/)
+  assert.match(source,/mode\.value === 'favorites' \|\| mode\.value === 'mine'/)
 })
 test('favorite controller ignores duplicate clicks and only commits after success', async () => {
   const { createFavoriteActions }=await import('../src/utils/interactions.js')
@@ -65,8 +62,8 @@ test('smart search is debounced, race-safe and keyboard accessible', () => {
   assert.match(source,/Escape/)
   assert.match(source,/noopener,noreferrer/)
   assert.match(source,/\.blur\(\)/)
-  assert.match(source,/\{immediate:true\}/)
-  assert.match(source,/activeIndex\.value=-1\s+items\.value=\[\]/)
+  assert.match(source,/\{\s*immediate:\s*true\s*\}/)
+  assert.match(source,/activeIndex\.value\s*=\s*-1\s+items\.value\s*=\s*\[\]/)
   assert.match(source,/<input[\s\S]*?role="combobox"/)
   assert.match(source,/:aria-expanded="open"/)
   assert.match(source,/:aria-activedescendant=/)

@@ -22,7 +22,7 @@ export const useFavoritesStore = defineStore('favorites', () => {
       const ids = new Set()
       let page = 1, total = Infinity, count = 0
       while (count < total) {
-        const result = await request.get('/favorites', { params: { page, size: 100 } })
+        const result = await request.get('/favorites', { params: { page, size: 100 }, silent: true })
         result.list.forEach(item => ids.add(Number(item.id)))
         count += result.list.length; total = result.total; page++
         if (!result.list.length) break

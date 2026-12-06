@@ -15,7 +15,8 @@
 .user-layout,
 .rental-preview,
 .rental-popover,
-.login-page {
+.login-page,
+.login-dialog {
   /* 品牌 */
   --brand: #fe1251;
   --brand-deep: #cf0d40;
@@ -25,8 +26,8 @@
   /* 中性 */
   --ink: #333333;
   --ink-strong: #1d1d1d;
-  --muted: #6b6b6b;
-  --subtle: #8f8f8f;
+  --muted: #595959;
+  --subtle: #6f6f6f;
   --line: #f1f1f1;
   --line-strong: #e2e2e2;
   --surface: #f7f7f7;
@@ -143,16 +144,18 @@
 /* Element Plus 适配 */
 .user-layout .el-button,
 .rental-preview .el-button,
-.login-page .el-button {
+.login-page .el-button,
+.login-dialog .el-button {
   border-radius: var(--radius-pill);
   font-weight: 600;
   font-family: var(--font-ui);
   transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
 }
 
-.user-layout .el-button--primary,
-.rental-preview .el-button--primary,
-.login-page .el-button--primary {
+.user-layout .el-button--primary:not(.is-plain):not(.is-link):not(.is-text),
+.rental-preview .el-button--primary:not(.is-plain):not(.is-link):not(.is-text),
+.login-page .el-button--primary:not(.is-plain):not(.is-link):not(.is-text),
+.login-dialog .el-button--primary:not(.is-plain):not(.is-link):not(.is-text) {
   --el-button-bg-color: var(--brand);
   --el-button-border-color: var(--brand);
   --el-button-hover-bg-color: var(--brand-deep);
@@ -161,15 +164,159 @@
   --el-button-active-border-color: #b80838;
 }
 
+.user-layout .el-button--primary.is-plain,
+.rental-preview .el-button--primary.is-plain,
+.login-page .el-button--primary.is-plain,
+.login-dialog .el-button--primary.is-plain {
+  --el-button-text-color: var(--brand);
+  --el-button-bg-color: var(--brand-soft);
+  --el-button-border-color: var(--brand-line);
+  --el-button-hover-text-color: #fff;
+  --el-button-hover-bg-color: var(--brand);
+  --el-button-hover-border-color: var(--brand);
+  --el-button-active-text-color: #fff;
+  --el-button-active-bg-color: var(--brand-deep);
+  --el-button-active-border-color: var(--brand-deep);
+}
+
 .user-layout .el-button.is-link {
   border-radius: 6px;
 }
 
 .user-layout .el-card,
 .login-page .el-card {
-  border-color: var(--line);
-  border-radius: 20px;
+  border: 1.5px solid var(--line);
+  border-radius: 18px;
+  background: #fff;
   box-shadow: none;
+  transition:
+    transform 0.26s var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1)),
+    border-color 0.2s ease,
+    box-shadow 0.26s var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.user-layout .stats-grid .el-card:hover {
+  transform: translateY(-3px);
+  border-color: #e6e6ea;
+  box-shadow: 0 14px 28px -18px rgba(15, 23, 42, 0.16);
+}
+
+.user-layout .el-card__body {
+  padding: 22px 24px;
+}
+
+.user-layout .el-input__wrapper,
+.user-layout .el-textarea__inner,
+.user-layout .el-select__wrapper {
+  border-radius: 10px;
+}
+
+.user-layout .el-table {
+  --el-table-border-color: var(--line);
+  --el-table-header-bg-color: var(--surface-2);
+  --el-table-header-text-color: var(--subtle);
+  --el-table-row-hover-bg-color: #fffafb;
+  border-radius: 12px;
+  overflow: hidden;
+  font-size: 13.5px;
+}
+
+.user-layout .el-table::before {
+  display: none;
+}
+
+.user-layout .el-table th.el-table__cell {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--subtle);
+  padding: 12px 0;
+}
+
+.user-layout .el-table td.el-table__cell {
+  padding: 13px 0;
+}
+
+.user-layout .el-dialog {
+  border-radius: 20px;
+  overflow: hidden;
+}
+
+/* 统一全站二级页容器与页头（与主栏 .main / .shell 1296px 内容区左右齐平） */
+.user-layout .page-wrap {
+  width: 100%;
+  padding-bottom: 36px;
+}
+
+.user-layout .page-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+  padding: 8px 0 22px;
+}
+
+.user-layout .page-head h1 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+  color: var(--ink-strong);
+}
+
+.user-layout .page-sub {
+  margin: 6px 0 0;
+  font-size: 13.5px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+.user-layout .seg-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.user-layout .seg-switch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 15px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.user-layout .seg-switch-btn:hover {
+  color: var(--ink-strong);
+}
+
+.user-layout .seg-switch-btn.is-active {
+  background: #fff;
+  color: var(--brand);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
+}
+
+.user-layout .card-section-title {
+  margin: 0 0 14px;
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  color: var(--ink-strong);
 }
 
 .rental-preview.el-dialog {
@@ -216,7 +363,8 @@
   .user-layout,
   .rental-preview,
   .rental-popover,
-  .login-page {
+  .login-page,
+  .login-dialog {
     --gutter: 32px;
   }
 }
@@ -225,7 +373,8 @@
   .user-layout,
   .rental-preview,
   .rental-popover,
-  .login-page {
+  .login-page,
+  .login-dialog {
     --gutter: 18px;
   }
 }

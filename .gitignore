@@ -5,7 +5,8 @@
 !**/.env.example
 **/application-local.yml
 .demo-runtime/
-**/uploads/
+backend/uploads/*
+!backend/uploads/items/
 **/*.log
 
 # Dependencies, builds, and local design/debug artifacts
@@ -16,6 +17,7 @@
 .lsf/
 .workbuddy/
 frontend/ref/
+frontend/rounds/
 frontend/assets-plan.json
 frontend/map-preview.html
 
