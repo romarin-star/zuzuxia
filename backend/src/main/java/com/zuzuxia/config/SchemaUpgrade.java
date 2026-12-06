@@ -94,6 +94,7 @@ public class SchemaUpgrade {
             addColumnIfMissing(db, "item", "city", "VARCHAR(50) DEFAULT NULL COMMENT '所属城市（用于同城过滤）'");
             backfillItemCities(db);
             enforceUserPhoneNotNull(db);
+            dropLegacyItemDeliveryType(db);
         };
     }
 
@@ -108,6 +109,19 @@ public class SchemaUpgrade {
             }
         } catch (RuntimeException e) {
             System.err.println("[schema] 跳过 user.phone 非空约束：" + e.getMessage());
+        }
+    }
+
+    /** 清理已废弃的跨城/快递字段 item.delivery_type（平台已统一仅限同城） */
+    private void dropLegacyItemDeliveryType(Database db) {
+        try {
+            Long exists = db.count(
+                    "select count(*) from information_schema.columns where table_schema = database() and table_name = 'item' and column_name = 'delivery_type'");
+            if (exists != null && exists > 0) {
+                db.update("alter table item drop column delivery_type");
+            }
+        } catch (RuntimeException e) {
+            System.err.println("[schema] 跳过清理 item.delivery_type：" + e.getMessage());
         }
     }
 

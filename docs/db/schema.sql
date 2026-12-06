@@ -79,8 +79,6 @@ CREATE TABLE `item` (
     `daily_price`    DECIMAL(10,2) NOT NULL                COMMENT '日租金（元/天）',
     `deposit`        DECIMAL(10,2) NOT NULL DEFAULT 0.00   COMMENT '押金（元）',
     `cover_image`    VARCHAR(255)  DEFAULT NULL            COMMENT '封面图 URL',
-    `delivery_type`  VARCHAR(20)   NOT NULL DEFAULT 'LOCAL_ONLY'
-                     COMMENT '交付方式：LOCAL_ONLY 同城自提 / EXPRESS 快递邮寄',
     `status`         VARCHAR(20)   NOT NULL DEFAULT 'ON_SHELF'
                      COMMENT '状态：PENDING_REVIEW 待审核 / ON_SHELF 上架 / OFF_SHELF 下架 / REJECTED_APPROVAL 审核驳回 / DELISTED 违规下架',
     `rental_mode`    VARCHAR(20)   NOT NULL DEFAULT 'LONG_TERM'
