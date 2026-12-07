@@ -19,4 +19,5 @@ public class UserController {
     @GetMapping("/user/realname") public Result<?> realname(){return Result.success(users.realname());}
     @PostMapping("/user/realname") public Result<?> submitRealname(@RequestBody Map<String,Object>b){return Result.success(users.submitRealname(b));}
     @GetMapping("/user/{id}/credit") public Result<?> credit(@PathVariable long id){return Result.success(users.credit(id));}
+    @GetMapping("/users/search") public Result<?> search(@RequestParam String keyword, @RequestParam(defaultValue = "8") int limit){return Result.success(users.search(keyword, limit));}
 }

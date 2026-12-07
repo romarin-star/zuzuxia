@@ -57,7 +57,9 @@ export const NOTIFICATION_TYPE_META = {
   ORDER_FINISHED: { label: '已完成', type: 'success' },
   ORDER_CANCELLED: { label: '已取消', type: 'info' },
   ORDER_OVERDUE: { label: '已逾期', type: 'danger' },
-  ORDER_DISPUTE: { label: '争议', type: 'danger' },
+  ORDER_DISPUTE: { label: '争议仲裁', type: 'danger' },
+  ORDER_DISPUTE_DEDUCT: { label: '仲裁赔付', type: 'warning' },
+  ORDER_DISPUTE_RESOLVED: { label: '仲裁结单', type: 'success' },
   ITEM_AUDIT: { label: '物品审核', type: 'primary' },
   REALNAME_AUDIT: { label: '实名审核', type: 'primary' }
 }

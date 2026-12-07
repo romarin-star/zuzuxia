@@ -417,7 +417,7 @@ async function save() {
       coverImage: retainedUrls[0] || ''
     }
     const wasCreating = !id.value
-    const wasRejected = form.status === 'REJECTED_APPROVAL'
+    const wasResubmit = form.status === 'REJECTED_APPROVAL' || form.status === 'DELISTED'
     const firstPayload = wasCreating
       ? { ...basePayload, availablePeriods: pendingPeriods }
       : { ...basePayload, images: retainedUrls }
@@ -465,8 +465,8 @@ async function save() {
 
     range.value = []
     window.dispatchEvent(new CustomEvent('zuzuxia:notifications-updated'))
-    if (wasCreating || wasRejected) {
-      ElMessage.success(v.status === 'PENDING_REVIEW' ? '已提交上架申请，管理员审核通过后将自动上架' : '物品已发布成功')
+    if (wasCreating || wasResubmit) {
+      ElMessage.success(v.status === 'PENDING_REVIEW' ? '已提交上架审核，管理员审核通过后将自动上架' : '物品已发布成功')
       await router.push('/items/mine')
       return
     }
@@ -498,6 +498,15 @@ async function save() {
       style="margin-bottom: 16px"
       :title="`审核未通过：${form.auditReason || '请核对物品信息后修改'}`"
       description="修改完成后点击下方「保存并重新提交审核」，管理员审核通过后将自动上架。"
+    />
+    <el-alert
+      v-else-if="id && form.status === 'DELISTED'"
+      type="error"
+      show-icon
+      :closable="false"
+      style="margin-bottom: 16px"
+      title="该物品已被管理员违规下架"
+      description="请按平台规范整改物品图文信息，点击下方「保存并重新提交审核」后将重新进入审核队列。"
     />
     <el-alert
       v-else-if="id && form.status === 'PENDING_REVIEW'"
@@ -727,7 +736,7 @@ async function save() {
       <div class="bar-actions">
         <el-button @click="router.push('/items/mine')">我的发布</el-button>
         <el-button type="primary" size="large" :loading="busy" @click="save">
-          {{ id ? (form.status === 'REJECTED_APPROVAL' ? '保存并重新提交审核' : '保存修改') : '提交上架申请' }}
+          {{ id ? (form.status === 'REJECTED_APPROVAL' || form.status === 'DELISTED' ? '保存并重新提交审核' : '保存修改') : '提交上架申请' }}
         </el-button>
       </div>
     </div>

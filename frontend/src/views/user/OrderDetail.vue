@@ -132,8 +132,13 @@ const statusHint = computed(() => {
     case 'OVERDUE':
       return isOwner.value ? '已超过约定归还日期，请提醒对方尽快归还' : '已超过约定归还日期，请尽快归还并点击「已归还」'
     case 'DISPUTED':
-      return '订单争议处理中，等待平台管理员核查仲裁'
+      return deductedAmountValue.value > 0
+        ? `平台争议仲裁处理中，已定损扣赔押金 ¥${formatMoney(deductedAmountValue.value)}，等待管理员最终结单`
+        : '订单争议仲裁处理中，平台管理员正在核查并向双方同步进展'
     case 'FINISHED':
+      if (o.disputeReason) {
+        return o.finishRemark ? `争议订单已由平台仲裁结单：${o.finishRemark}` : '争议订单已由平台仲裁结单，费用与押金已清算'
+      }
       return o.reviewed ? '交易已完成，双方可随时查看订单与评价记录' : '交易已完成，快给对方写一条评价吧'
     case 'CANCELLED':
       return o.cancelReason ? `取消原因：${o.cancelReason}` : '订单已取消'
@@ -209,6 +214,26 @@ const returnOverdueFeeValue = computed(() => {
   if (!o) return 0
   return Number(o.status === 'RENTING' || o.status === 'OVERDUE' ? o.liveReturnOverdueFee : o.returnOverdueFee) || 0
 })
+
+const hasDisputeRecord = computed(() => {
+  const o = order.value
+  return Boolean(o && (o.status === 'DISPUTED' || o.disputeReason))
+})
+
+const deductedAmountValue = computed(() => {
+  const n = Number(order.value?.deductedAmount || 0)
+  return Number.isFinite(n) && n > 0 ? n : 0
+})
+
+const remainingDepositValue = computed(() => {
+  const o = order.value
+  if (!o) return 0
+  const raw = o.remainingDeposit ?? Math.max(0, Number(o.depositAmount || 0) - deductedAmountValue.value)
+  const n = Number(raw)
+  return Number.isFinite(n) && n > 0 ? n : 0
+})
+
+const deductionLogs = computed(() => (Array.isArray(order.value?.deductionLogs) ? order.value.deductionLogs : []))
 
 function formatTime(raw) {
   if (!raw) return ''
@@ -502,6 +527,73 @@ watch(() => route.params.id, () => {
       <div class="od-grid">
         <!-- 左栏 -->
         <div class="od-main">
+          <!-- 争议仲裁进度与结果（存在争议记录时醒目展示） -->
+          <section v-if="hasDisputeRecord" class="od-card od-dispute-card" :class="order.status === 'DISPUTED' ? 'is-active' : 'is-resolved'">
+            <div class="od-card-head">
+              <div class="od-dispute-head-left">
+                <h2 class="od-card-title" style="margin: 0">争议仲裁进度与结果</h2>
+                <span class="od-dispute-badge" :class="order.status === 'DISPUTED' ? 'is-danger' : 'is-ok'">
+                  {{ order.status === 'DISPUTED' ? '平台仲裁处理中' : '平台已仲裁结单' }}
+                </span>
+              </div>
+              <button
+                v-if="user.isAdmin"
+                type="button"
+                class="od-inline-btn"
+                @click="router.push({ path: '/admin/disputes', query: { orderId: String(order.id) } })"
+              >前往仲裁台 →</button>
+            </div>
+
+            <ol class="od-arb-steps">
+              <li class="is-done">
+                <span class="od-arb-dot">1</span>
+                <div>
+                  <strong>发起损坏争议</strong>
+                  <span>{{ order.disputeAt ? formatTime(order.disputeAt) : '已提交' }}</span>
+                </div>
+              </li>
+              <li :class="deductionLogs.length || order.status === 'FINISHED' ? 'is-done' : 'is-current'">
+                <span class="od-arb-dot">2</span>
+                <div>
+                  <strong>平台定损赔付</strong>
+                  <span>{{ deductionLogs.length ? `已扣赔 ¥${formatMoney(deductedAmountValue)}（${deductionLogs.length} 笔）` : (order.status === 'FINISHED' ? '无押金扣款' : '管理员核查中') }}</span>
+                </div>
+              </li>
+              <li :class="order.status === 'FINISHED' ? 'is-done' : ''">
+                <span class="od-arb-dot">3</span>
+                <div>
+                  <strong>仲裁结单清算</strong>
+                  <span>{{ order.status === 'FINISHED' ? (order.finishedAt ? formatTime(order.finishedAt) : '已结单') : '待结单' }}</span>
+                </div>
+              </li>
+            </ol>
+
+            <div class="od-arb-box is-danger">
+              <strong>出租方登记的争议说明</strong>
+              <p>{{ order.disputeReason || '出租方已登记物品损坏并申请平台仲裁' }}</p>
+            </div>
+
+            <div v-if="deductionLogs.length" class="od-arb-logs">
+              <div class="od-arb-logs-head">
+                <strong>押金定损赔付流水</strong>
+                <span>累计扣赔 ¥{{ formatMoney(deductedAmountValue) }} · 剩余押金 ¥{{ formatMoney(remainingDepositValue) }}</span>
+              </div>
+              <div v-for="log in deductionLogs" :key="log.id" class="od-arb-log-row">
+                <span class="od-arb-log-amt tabular-nums">-¥{{ formatMoney(log.amount) }}</span>
+                <span class="od-arb-log-remark">{{ log.remark || '平台仲裁定损赔付' }}</span>
+                <span class="od-arb-log-time tabular-nums">{{ formatTime(log.createdAt) }}</span>
+              </div>
+            </div>
+
+            <div v-if="order.status === 'FINISHED'" class="od-arb-box is-ok">
+              <strong>平台仲裁结单结论</strong>
+              <p>
+                {{ order.finishRemark || '平台已完成争议仲裁结单' }}
+                （{{ deductedAmountValue > 0 ? `累计赔付押金 ¥${formatMoney(deductedAmountValue)}，退还租用人剩余押金 ¥${formatMoney(remainingDepositValue)}` : `无押金扣款，全额退还租用人押金 ¥${formatMoney(order.depositAmount)}` }}）
+              </p>
+            </div>
+          </section>
+
           <!-- 租赁物品与租期 -->
           <section class="od-card">
             <h2 class="od-card-title">租赁物品与租期</h2>
@@ -637,6 +729,14 @@ watch(() => route.params.id, () => {
               <div v-if="returnOverdueFeeValue > 0" class="od-fee-row is-danger">
                 <span>逾期归还追加费用</span>
                 <strong class="tabular-nums">+¥{{ formatMoney(returnOverdueFeeValue) }}</strong>
+              </div>
+              <div v-if="deductedAmountValue > 0" class="od-fee-row is-danger">
+                <span>平台仲裁押金扣赔</span>
+                <strong class="tabular-nums">-¥{{ formatMoney(deductedAmountValue) }}</strong>
+              </div>
+              <div v-if="hasDisputeRecord" class="od-fee-row is-ok">
+                <span>{{ order.status === 'FINISHED' ? '已退还剩余押金' : '当前剩余可退押金' }}</span>
+                <strong class="tabular-nums">¥{{ formatMoney(remainingDepositValue) }}</strong>
               </div>
               <div class="od-fee-total">
                 <span>订单合计</span>
@@ -1454,7 +1554,178 @@ watch(() => route.params.id, () => {
   color: var(--ink-strong, #1d1d1d);
 }
 
+/* ── 争议仲裁进度与结果卡 ── */
+.od-dispute-card.is-active {
+  border-color: #fecaca;
+  background: linear-gradient(180deg, #fffafa 0%, #ffffff 36%);
+}
+
+.od-dispute-card.is-resolved {
+  border-color: #bbf7d0;
+  background: linear-gradient(180deg, #f6fef9 0%, #ffffff 36%);
+}
+
+.od-dispute-head-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.od-dispute-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.od-dispute-badge.is-danger {
+  background: #fee2e2;
+  color: #dc2626;
+}
+
+.od-dispute-badge.is-ok {
+  background: #dcfce7;
+  color: #059669;
+}
+
+.od-arb-steps {
+  list-style: none;
+  margin: 14px 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #f8f9fc;
+  border: 1px solid #eef1f6;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.od-arb-steps li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.od-arb-dot {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #e2e8f0;
+  color: #64748b;
+  font-size: 11.5px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+.od-arb-steps li.is-done .od-arb-dot {
+  background: #10b981;
+  color: #fff;
+}
+
+.od-arb-steps li.is-current .od-arb-dot {
+  background: #fe1251;
+  color: #fff;
+}
+
+.od-arb-steps li strong {
+  display: block;
+  font-size: 12.5px;
+  color: var(--ink-strong, #1d1d1d);
+}
+
+.od-arb-steps li span {
+  font-size: 11.5px;
+  color: var(--subtle, #7a7a7a);
+}
+
+.od-arb-box {
+  padding: 12px 14px;
+  border-radius: 10px;
+  margin-top: 10px;
+}
+
+.od-arb-box strong {
+  display: block;
+  font-size: 12.5px;
+  margin-bottom: 4px;
+}
+
+.od-arb-box p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.od-arb-box.is-danger {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+}
+
+.od-arb-box.is-ok {
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #065f46;
+}
+
+.od-arb-logs {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.od-arb-logs-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: #92400e;
+}
+
+.od-arb-log-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: #fff;
+  border: 1px solid #fef3c7;
+  font-size: 12.5px;
+}
+
+.od-arb-log-amt {
+  font-weight: 800;
+  color: #dc2626;
+  white-space: nowrap;
+}
+
+.od-arb-log-remark {
+  flex: 1;
+  color: #1d1d1d;
+}
+
+.od-arb-log-time {
+  font-size: 11.5px;
+  color: #7a7a7a;
+  white-space: nowrap;
+}
+
 @media (max-width: 920px) {
+  .od-arb-steps {
+    grid-template-columns: 1fr;
+  }
   .od-grid {
     grid-template-columns: 1fr;
   }

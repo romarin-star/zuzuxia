@@ -30,14 +30,17 @@ const navGroups = [
     key: 'risk',
     title: '审核风控',
     icon: 'Stamp',
-    items: [{ path: '/admin/audits', label: '审核中心', icon: 'Checked', badgeKey: 'audits', badgeTone: 'danger' }]
+    items: [
+      { path: '/admin/audits', label: '审核中心', icon: 'Checked', badgeKey: 'audits', badgeTone: 'danger' },
+      { path: '/admin/disputes', label: '争议仲裁', icon: 'Warning', badgeKey: 'disputed', badgeTone: 'warning' }
+    ]
   },
   {
     key: 'ops',
     title: '业务运营',
     icon: 'Briefcase',
     items: [
-      { path: '/admin/orders', label: '订单管理', icon: 'Tickets', badgeKey: 'disputed', badgeTone: 'warning' },
+      { path: '/admin/orders', label: '订单管理', icon: 'Tickets' },
       { path: '/admin/items', label: '物品管理', icon: 'Goods' },
       { path: '/admin/users', label: '用户管理', icon: 'User' }
     ]
@@ -239,13 +242,14 @@ onMounted(() => {
 
   adminStream = createStream({
     onEvent(name, data) {
-      if (name === 'item_audit') {
+      if (name === 'item_audit' || name === 'notification') {
         loadBadges()
         window.dispatchEvent(new CustomEvent('zuzuxia:admin-audit-updated', { detail: data }))
       }
     },
     onReconnect() {
       loadBadges()
+      window.dispatchEvent(new CustomEvent('zuzuxia:admin-reconnected'))
     }
   })
 })
@@ -444,6 +448,10 @@ async function handleLogout() {
         </div>
 
         <div class="header-right">
+          <router-link v-if="badges.disputed > 0" class="pending-alert-pill" to="/admin/disputes">
+            <span class="pulse-dot" />
+            <span>{{ badges.disputed }} 笔待仲裁</span>
+          </router-link>
           <router-link v-if="badges.audits > 0" class="pending-alert-pill" to="/admin/audits">
             <span class="pulse-dot" />
             <span>{{ badges.audits }} 项待审核</span>

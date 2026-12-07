@@ -7,7 +7,7 @@ const props = defineProps({
   connection: { type: String, default: 'online' },
 })
 
-const emit = defineEmits(['follow', 'back'])
+const emit = defineEmits(['follow', 'back', 'open-profile'])
 
 const peer = computed(() => props.conversation?.peer || null)
 const following = computed(() => !!peer.value?.following)
@@ -33,13 +33,24 @@ const subtitle = computed(() => {
       <el-icon :size="18"><ArrowLeft /></el-icon>
     </button>
     <template v-if="peer">
-      <div class="avatar a-md">
+      <button
+        type="button"
+        class="avatar a-md avatar--link"
+        :title="`查看 ${peer.name || '对方'} 的主页`"
+        :aria-label="`查看 ${peer.name || '对方'} 的主页`"
+        @click="peer.id && emit('open-profile', peer.id)"
+      >
         <img :src="avatarUrl(peer.avatar)" :alt="peer.name" />
-      </div>
+      </button>
 
       <div class="header-info">
         <div class="header-name">
-          {{ peer.name }}
+          <button
+            type="button"
+            class="header-name-btn"
+            :title="`查看 ${peer.name || '对方'} 的主页`"
+            @click="peer.id && emit('open-profile', peer.id)"
+          >{{ peer.name }}</button>
           <span v-if="scenario" class="scenario-chip" :class="scenario.cls">{{ scenario.label }}</span>
         </div>
         <div class="header-sub">

@@ -66,7 +66,8 @@ const routes = [
         meta: { title: '管理后台' }
       },
       ...['users', 'items', 'orders', 'categories'].map(path => ({ path, component: () => import('@/views/admin/Management.vue'), meta: { title: ({ users: '用户管理', items: '物品管理', orders: '订单管理', categories: '分类管理' })[path] } })),
-      { path: 'audits', component: () => import('@/views/admin/Audits.vue'), meta: { title: '审核中心' } }
+      { path: 'audits', component: () => import('@/views/admin/Audits.vue'), meta: { title: '审核中心' } },
+      { path: 'disputes', component: () => import('@/views/admin/Disputes.vue'), meta: { title: '争议仲裁' } }
     ]
   },
   {

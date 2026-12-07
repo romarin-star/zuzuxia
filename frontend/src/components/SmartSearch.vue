@@ -2,35 +2,45 @@
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import request from '@/api/request'
+import { avatarUrl } from '@/utils/constants'
 import { buildSearchSuggestions, suggestionAction } from '@/utils/searchSuggestions'
 
 const props = defineProps({
   modelValue: { type: String, default: '' },
   categories: { type: Array, default: () => [] },
-  placeholder: { type: String, default: '搜一搜 · 相机、帐篷、投影仪…' },
+  placeholder: { type: String, default: '搜一搜 · 相机、帐篷、投影仪或用户昵称…' },
   buttonLabel: { type: String, default: '搜索' },
-  ariaLabel: { type: String, default: '搜索物品' }
+  ariaLabel: { type: String, default: '搜索物品或用户' }
 })
 const emit = defineEmits(['update:modelValue', 'search', 'category'])
 const router = useRouter()
-const root = ref(null), focused = ref(false), loading = ref(false), items = ref([]), activeIndex = ref(-1)
+const root = ref(null), focused = ref(false), loading = ref(false), items = ref([]), users = ref([]), activeIndex = ref(-1)
 let timer, requestId = 0
 const panelId = 'smart-search-suggestions'
 const keyword = computed({
   get: () => props.modelValue,
   set: value => emit('update:modelValue', value)
 })
-const suggestions = computed(() => buildSearchSuggestions(props.modelValue, props.categories, items.value))
+const suggestions = computed(() => buildSearchSuggestions(props.modelValue, props.categories, items.value, users.value))
 const open = computed(() => focused.value && Boolean(props.modelValue.trim()))
 const activeDescendant = computed(() => activeIndex.value >= 0 ? `${panelId}-${activeIndex.value}` : undefined)
 
 async function loadSuggestions(term, id) {
   loading.value = true
   try {
-    const data = await request.get('/items', { params: { keyword: term, sort: 'hot', size: 5 }, silent: true })
-    if (id === requestId) items.value = data.list || []
+    const [itemRes, userRes] = await Promise.all([
+      request.get('/items', { params: { keyword: term, sort: 'hot', size: 5 }, silent: true }).catch(() => null),
+      request.get('/users/search', { params: { keyword: term, limit: 3 }, silent: true }).catch(() => [])
+    ])
+    if (id === requestId) {
+      items.value = itemRes?.list || []
+      users.value = Array.isArray(userRes) ? userRes : []
+    }
   } catch {
-    if (id === requestId) items.value = []
+    if (id === requestId) {
+      items.value = []
+      users.value = []
+    }
   } finally {
     if (id === requestId) loading.value = false
   }
@@ -40,9 +50,10 @@ watch(() => props.modelValue, value => {
   clearTimeout(timer)
   activeIndex.value = -1
   items.value = []
+  users.value = []
   const term = String(value || '').trim()
   const id = ++requestId
-  if (!term) { items.value = []; loading.value = false; return }
+  if (!term) { items.value = []; users.value = []; loading.value = false; return }
   timer = setTimeout(() => loadSuggestions(term, id), 180)
 }, { immediate: true })
 
@@ -50,7 +61,9 @@ function choose(suggestion) {
   const action = suggestionAction(suggestion)
   close()
   if (action.type === 'category') emit('category', action.categoryId)
-  else if (action.type === 'item') {
+  else if (action.type === 'user') {
+    router.push(`/credit/${action.userId}`)
+  } else if (action.type === 'item') {
     const url = router.resolve(`/items/${action.itemId}`).href
     window.open(url, '_blank', 'noopener,noreferrer')
   } else emit('search', action.keyword)
@@ -110,15 +123,17 @@ onUnmounted(() => { clearTimeout(timer); requestId++ })
         @click="choose(suggestion)"
       >
         <span class="ss-opt-icon" aria-hidden="true">
-          <el-icon><Search v-if="suggestion.kind === 'keyword'" /><CollectionTag v-else-if="suggestion.kind === 'category'" /><Goods v-else /></el-icon>
+          <img v-if="suggestion.kind === 'user'" class="ss-user-avatar" :src="avatarUrl(suggestion.user?.avatar)" alt="" />
+          <el-icon v-else><Search v-if="suggestion.kind === 'keyword'" /><CollectionTag v-else-if="suggestion.kind === 'category'" /><Goods v-else /></el-icon>
         </span>
         <span class="ss-opt-copy">
           <strong>{{ suggestion.label }}</strong>
-          <small v-if="suggestion.kind === 'keyword'">查看全部匹配结果</small>
+          <small v-if="suggestion.kind === 'keyword'">查看全部匹配物品与用户</small>
           <small v-else-if="suggestion.kind === 'category'">在该分类中浏览</small>
+          <small v-else-if="suggestion.kind === 'user'">用户 · 信用分 {{ suggestion.user?.creditScore ?? 80 }} · {{ suggestion.user?.itemCount || 0 }} 件在租</small>
           <small v-else>{{ suggestion.item.categoryName }} · ¥{{ Number(suggestion.item.dailyPrice).toFixed(2) }}/天</small>
         </span>
-        <span class="ss-opt-action">{{ suggestion.kind === 'item' ? '新标签打开' : '选择' }}</span>
+        <span class="ss-opt-action">{{ suggestion.kind === 'item' ? '新标签打开' : suggestion.kind === 'user' ? '进入主页' : '选择' }}</span>
       </button>
       <p v-if="!loading && suggestions.length === 1" class="ss-empty">暂无匹配建议，按回车搜索全部物品</p>
       <p class="ss-help">↑ ↓ 选择 · Enter 确认 · Esc 关闭</p>
@@ -251,6 +266,14 @@ onUnmounted(() => { clearTimeout(timer); requestId++ })
   border-radius: 10px;
   background: var(--grover-surface, #f5f5f5);
   color: var(--grover-muted, #545454);
+  overflow: hidden;
+}
+
+.ss-user-avatar {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .ss-opt-copy {

@@ -111,6 +111,13 @@ async function handleDeleteMessage(msg) {
   await deleteMessage(msg)
 }
 
+function openUserProfile(userId) {
+  const id = Number(userId)
+  if (Number.isSafeInteger(id) && id > 0) {
+    router.push(`/credit/${id}`)
+  }
+}
+
 function handleReedit(msg) {
   const original = startReedit(msg)
   composerRef.value?.fillText(original)
@@ -134,6 +141,7 @@ function handleReedit(msg) {
       :open="drawerOpen"
       @select="handleSelect"
       @delete="handleDeleteConversation"
+      @open-profile="openUserProfile"
     />
 
     <main class="chat-panel">
@@ -142,6 +150,7 @@ function handleReedit(msg) {
         :connection="connection"
         @follow="toggleFollow"
         @back="drawerOpen = true"
+        @open-profile="openUserProfile"
       />
 
       <ContextBar :conversation="activeConversation" @action="(p) => handleAction('context', p)" />
@@ -160,6 +169,7 @@ function handleReedit(msg) {
         @recall="recallMessage"
         @delete="handleDeleteMessage"
         @reedit="handleReedit"
+        @open-profile="openUserProfile"
       />
 
       <Composer

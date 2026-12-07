@@ -59,6 +59,8 @@ public class ContractService {
             Map<String, Object> card = new LinkedHashMap<>();
             card.put("orderDbId", order.get("id"));
             card.put("orderId", orderNo);
+            card.put("ownerId", session.ownerId);
+            card.put("renterId", session.renterId);
             card.put("status", "待支付");
             card.put("orderStatusCode", "RESERVED");
             card.put("items", List.of(Map.of("title", item.get("title"), "qty", 1)));

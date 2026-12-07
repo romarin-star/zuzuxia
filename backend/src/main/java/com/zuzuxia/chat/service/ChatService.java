@@ -87,7 +87,7 @@ public class ChatService {
         }
 
         List<ChatMessage> list = rows.stream().map(row -> toMessage(row, viewerId)).toList();
-        list = enrichOrderMessages(list);
+        list = enrichOrderMessages(list, viewerId);
         return Map.of("messages", list, "hasMore", hasMore, "viewerId", viewerId);
     }
 
@@ -98,7 +98,7 @@ public class ChatService {
      * 以数据库 orders 表为唯一数据源，实时刷新聊天内所有订单/合同卡片的状态，
      * 保证与订单中心、会话列表、顶部上下文条显示完全一致。
      */
-    private List<ChatMessage> enrichOrderMessages(List<ChatMessage> list) {
+    private List<ChatMessage> enrichOrderMessages(List<ChatMessage> list, long viewerId) {
         Set<Long> dbIds = new LinkedHashSet<>();
         Set<String> orderNos = new LinkedHashSet<>();
         for (ChatMessage m : list) {
@@ -129,7 +129,7 @@ public class ChatService {
             args.addAll(orderNos);
         }
         List<Map<String, Object>> orders = db.rows(
-                "select id, order_no, status, start_date, end_date, paid_at from orders where "
+                "select id, order_no, owner_id, renter_id, status, start_date, end_date, paid_at from orders where "
                         + String.join(" or ", clauses),
                 args.toArray());
         if (orders.isEmpty()) {
@@ -166,14 +166,19 @@ public class ChatService {
             }
 
             String liveCode = String.valueOf(order.get("status"));
+            long ownerId = number(order.get("ownerId"));
+            long renterId = number(order.get("renterId"));
             Map<String, Object> nextPayload = new LinkedHashMap<>(m.payload());
             nextPayload.put("orderDbId", number(order.get("id")));
+            if (ownerId > 0) nextPayload.put("ownerId", ownerId);
+            if (renterId > 0) nextPayload.put("renterId", renterId);
             nextPayload.put("orderStatusCode", liveCode);
             nextPayload.put("status", statusText(liveCode));
             nextPayload.put("paid", PAID_ORDER_STATUSES.contains(liveCode));
             if (order.get("startDate") != null) nextPayload.put("rawStartDate", String.valueOf(order.get("startDate")));
             if (order.get("endDate") != null) nextPayload.put("rawEndDate", String.valueOf(order.get("endDate")));
-            if (m.type() == MessageType.ORDER && !"RESERVED".equals(liveCode) && nextPayload.get("actions") instanceof List<?> rawActions) {
+            boolean hidePayAction = !"RESERVED".equals(liveCode) || (renterId > 0 && viewerId != renterId);
+            if (m.type() == MessageType.ORDER && hidePayAction && nextPayload.get("actions") instanceof List<?> rawActions) {
                 List<Object> filtered = new ArrayList<>();
                 for (Object a : rawActions) {
                     if (a instanceof Map<?, ?> am && "pay".equals(String.valueOf(am.get("key")))) continue;

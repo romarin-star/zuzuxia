@@ -40,7 +40,7 @@ public class AuthInterceptor implements HandlerInterceptor {
         String path=request.getRequestURI();
         if(path.equals("/api/auth/login")||path.equals("/api/auth/register")||path.equals("/api/ping")) return true;
         boolean publicPath=path.equals("/api/ping") || path.equals("/api/auth/login") || path.equals("/api/auth/register") ||
-            (HttpMethod.GET.matches(request.getMethod()) && (path.equals("/api/categories") || path.equals("/api/items") || path.equals("/api/items/hot") || path.equals("/api/items/recommend") || path.matches("/api/items/[0-9]+(/available-periods)?") || path.matches("/api/items/user/[0-9]+") || path.matches("/api/reviews/item/[0-9]+")));
+            (HttpMethod.GET.matches(request.getMethod()) && (path.equals("/api/geo/locate") || path.equals("/api/geo/reverse") || path.equals("/api/geo/search") || path.equals("/api/users/search") || path.equals("/api/categories") || path.equals("/api/items") || path.equals("/api/items/hot") || path.equals("/api/items/recommend") || path.matches("/api/items/[0-9]+(/available-periods)?") || path.matches("/api/items/user/[0-9]+") || path.matches("/api/reviews/item/[0-9]+")));
         String token = null;
         if (header != null && header.startsWith(BEARER_PREFIX)) {
             token = header.substring(BEARER_PREFIX.length()).trim();

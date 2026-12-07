@@ -11,7 +11,7 @@ const props = defineProps({
   open: { type: Boolean, default: false },
 })
 
-const emit = defineEmits(['select', 'clear-unread', 'delete'])
+const emit = defineEmits(['select', 'clear-unread', 'delete', 'open-profile'])
 
 const filter = ref('all')
 const failedThumbs = ref(new Set())
@@ -78,7 +78,17 @@ function onThumbError(convId) {
         @keydown.space.prevent="emit('select', c.id)"
       >
         <div class="avatar-wrap">
-          <div class="avatar a-md">
+          <button
+            v-if="c.peer?.id"
+            type="button"
+            class="avatar a-md avatar--link"
+            :title="`查看 ${c.peer?.name || '对方'} 的主页`"
+            :aria-label="`查看 ${c.peer?.name || '对方'} 的主页`"
+            @click.stop="emit('open-profile', c.peer.id)"
+          >
+            <img :src="avatarUrl(c.peer?.avatar)" :alt="c.peer?.name || '用户头像'" />
+          </button>
+          <div v-else class="avatar a-md">
             <img :src="avatarUrl(c.peer?.avatar)" :alt="c.peer?.name || '用户头像'" />
           </div>
           <span v-if="c.unreadCount" class="badge badge-avatar">{{ c.unreadCount > 99 ? '99+' : c.unreadCount }}</span>

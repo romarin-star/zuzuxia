@@ -106,4 +106,36 @@ class ItemAuditFlowTest {
         assertEquals("图片模糊请重新拍摄清晰实拍图", payloadCaptor.getValue().get("auditReason"));
         assertTrue(targetsCaptor.getValue().contains(3L));
     }
+
+    @Test
+    @DisplayName("违规下架物品可由出租人重新发起审核并通知管理员")
+    void resubmitDelistedItem_movesToPendingReviewAndNotifiesAdmin() {
+        Database db = mock(Database.class);
+        CreditService credit = mock(CreditService.class);
+        UserService users = mock(UserService.class);
+        NotificationService notify = mock(NotificationService.class);
+        ChatFollowRepository follows = mock(ChatFollowRepository.class);
+        AddressService addresses = mock(AddressService.class);
+        PushService push = mock(PushService.class);
+
+        ItemService service = new ItemService(db, credit, users, notify, follows, addresses, push, true);
+        UserContext.set(2L, "owner", "USER");
+
+        Map<String, Object> delistedItem = new LinkedHashMap<>();
+        delistedItem.put("id", 77L);
+        delistedItem.put("ownerId", 2L);
+        delistedItem.put("title", "微单镜头");
+        delistedItem.put("status", "DELISTED");
+
+        when(db.one(startsWith("select i.*,u.nickname"), eq(77L))).thenReturn(delistedItem);
+        when(db.one("select id from item where id=? for update", 77L)).thenReturn(Map.of("id", 77L));
+        when(db.count(startsWith("select count(*) from orders where item_id=? and status in"), eq(77L))).thenReturn(0L);
+        when(db.rows("select id from user where role='ADMIN' and status='NORMAL'")).thenReturn(List.of(Map.of("id", 1L)));
+
+        service.resubmit(77L);
+
+        verify(db).update("update item set status=?, audit_reason=null where id=?", "PENDING_REVIEW", 77L);
+        verify(notify).push(eq(2L), eq("ITEM_AUDIT"), eq("物品已重新提交审核"), contains("微单镜头"), eq("ITEM"), eq(77L));
+        verify(notify).push(eq(1L), eq("ITEM_AUDIT"), eq("新的物品上架申请待审核"), contains("微单镜头"), eq("ITEM"), eq(77L));
+    }
 }

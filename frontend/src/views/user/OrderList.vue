@@ -48,7 +48,8 @@ const summary = reactive({
   all: 0,
   counts: {},
   rentedTotal: 0,
-  lentTotal: 0
+  lentTotal: 0,
+  disputeTotal: 0
 })
 
 const query = reactive({
@@ -78,8 +79,8 @@ const filteredListedItems = computed(() => {
 
 const visibleListedItems = computed(() => {
   if (query.type !== 'lent') return []
+  // 待出租物品仅在「待出租」专属标签页展示，避免订单取消恢复上架后在「全部」订单里凭空多出一张卡片
   if (query.status === 'LISTING') return filteredListedItems.value
-  if (query.status === '' && query.page === 1) return filteredListedItems.value
   return []
 })
 
@@ -88,7 +89,7 @@ const visibleOrders = computed(() => {
   return rows.value
 })
 
-const lentBadgeTotal = computed(() => (summary.lentTotal || 0) + listedItems.value.length)
+const lentBadgeTotal = computed(() => summary.lentTotal || 0)
 
 /** 状态导航栏（与数据库 orders.status 一一对应；我出租的额外提供「待出租」展示已上架物品） */
 const statusTabs = computed(() => {
@@ -96,7 +97,7 @@ const statusTabs = computed(() => {
   const sum = (...keys) => keys.reduce((acc, k) => acc + (Number(c[k]) || 0), 0)
   const listingCount = listedItems.value.length
   const base = [
-    { key: '', label: '全部', count: (summary.all || 0) + (query.type === 'lent' ? listingCount : 0) }
+    { key: '', label: '全部', count: summary.all || 0 }
   ]
   if (query.type === 'lent') {
     base.push({ key: 'LISTING', label: '待出租', count: listingCount })
@@ -108,7 +109,8 @@ const statusTabs = computed(() => {
     { key: 'RENTING', label: '租用中', count: sum('RENTING') },
     { key: 'RETURNING', label: '待验收', count: sum('RETURNING') },
     { key: 'FINISHED', label: '已完成', count: sum('FINISHED') },
-    { key: 'OVERDUE,DISPUTED', label: '售后/逾期', count: sum('OVERDUE', 'DISPUTED') },
+    { key: 'DISPUTE_ALL', label: '争议仲裁', count: Number(summary.disputeTotal) || sum('DISPUTED') },
+    { key: 'OVERDUE', label: '已逾期', count: sum('OVERDUE') },
     { key: 'CANCELLED,REJECTED', label: '已关闭', count: sum('CANCELLED', 'REJECTED') }
   ]
 })
@@ -144,8 +146,17 @@ function statusHint(row) {
       }
       return isOwner ? '租用人已确认归还，请检查物品状态后点击「确认完好」或「登记损坏」' : '您已确认归还，等待出租方检查物品状态并退还押金'
     case 'OVERDUE': return isOwner ? '已超过约定归还日期，请提醒对方尽快归还' : '已超过约定归还日期，请尽快归还并点击「已归还」'
-    case 'DISPUTED': return '订单争议处理中，等待平台裁定'
-    case 'FINISHED': return row.reviewed ? '交易已完成，双方可随时查看记录' : '交易已完成，快给对方写一条评价吧'
+    case 'DISPUTED': {
+      const ded = Number(row.deductedAmount || 0)
+      return ded > 0
+        ? `平台争议仲裁中，已累计定损扣赔押金 ¥${ded.toFixed(2)}，等待最终结单`
+        : '订单争议仲裁处理中，平台管理员正在核查并向双方同步进展'
+    }
+    case 'FINISHED':
+      if (row.disputeReason) {
+        return row.finishRemark ? `平台已仲裁结单：${row.finishRemark}` : '平台已完成争议仲裁结单，可查看详情了解赔付与退押明细'
+      }
+      return row.reviewed ? '交易已完成，双方可随时查看记录' : '交易已完成，快给对方写一条评价吧'
     case 'REJECTED': return row.rejectReason ? `关闭原因：${row.rejectReason}` : '订单已关闭'
     case 'CANCELLED': return row.cancelReason ? `取消原因：${row.cancelReason}` : '订单已取消'
     default: return ''
@@ -234,6 +245,7 @@ async function loadSummary(seq) {
       summary.counts = data.counts || {}
       summary.rentedTotal = data.rentedTotal || 0
       summary.lentTotal = data.lentTotal || 0
+      summary.disputeTotal = data.disputeTotal || 0
     }
   } catch {}
 }
@@ -253,9 +265,14 @@ async function load({ silent = false } = {}) {
     loadError.value = ''
   }
   const listingOnly = query.type === 'lent' && query.status === 'LISTING'
+  const reqParams = { ...query }
+  if (reqParams.status === 'DISPUTE_ALL') {
+    delete reqParams.status
+    reqParams.disputedOnly = 'true'
+  }
   try {
     const [listRes] = await Promise.all([
-      listingOnly ? Promise.resolve({ list: [], total: 0 }) : request.get('/orders', { params: { ...query }, silent }),
+      listingOnly ? Promise.resolve({ list: [], total: 0 }) : request.get('/orders', { params: reqParams, silent }),
       loadSummary(seq),
       loadMyItems(seq)
     ])
@@ -619,9 +636,12 @@ watch(() => route.query.type, (next) => {
             <span class="xy-peer-role">{{ counterpart(row).roleLabel }}</span>
             <span class="xy-order-meta">订单 {{ shortNo(row.orderNo) }} · {{ formatTime(row.createdAt) }}</span>
           </div>
-          <span class="xy-status" :class="'tone-' + orderTone(row.status)">
-            {{ ORDER_STATUS_META[row.status]?.label || row.status }}
-          </span>
+          <div class="xy-status-group">
+            <span v-if="row.status === 'FINISHED' && row.disputeReason" class="xy-arb-tag">平台已仲裁</span>
+            <span class="xy-status" :class="'tone-' + orderTone(row.status)">
+              {{ ORDER_STATUS_META[row.status]?.label || row.status }}
+            </span>
+          </div>
         </div>
 
         <!-- 卡片主体：首图 + 物品与租期 + 费用 -->
@@ -663,6 +683,9 @@ watch(() => route.query.type, (next) => {
             </div>
             <div class="xy-price-sub">租金 ¥{{ Number(row.rentAmount).toFixed(2) }}</div>
             <div class="xy-price-sub">含押金 ¥{{ Number(row.depositAmount).toFixed(2) }}（可退）</div>
+            <div v-if="Number(row.deductedAmount) > 0" class="xy-price-sub is-overdue">
+              仲裁扣赔 ¥{{ Number(row.deductedAmount).toFixed(2) }}
+            </div>
             <div v-if="Number(row.liveDeliveryOverdueRefund || row.deliveryOverdueRefund) > 0" class="xy-price-sub is-refund">
               逾期交货退 ¥{{ Number(row.status === 'PAID' ? row.liveDeliveryOverdueRefund : row.deliveryOverdueRefund).toFixed(2) }}
             </div>
@@ -713,6 +736,28 @@ watch(() => route.query.type, (next) => {
             租用人逾期归还 {{ row.returnOverdueDays }} 天，
             {{ row.status === 'FINISHED' ? '已自动追加逾期费用' : '出租方确认物品完好后将自动追加费用' }} ¥{{ Number(row.returnOverdueFee).toFixed(2) }}。
           </span>
+        </div>
+
+        <!-- 争议仲裁状态 / 结单结果横条 -->
+        <div v-if="row.status === 'DISPUTED'" class="xy-warn-bar is-danger xy-arb-bar">
+          <div>
+            <strong>【争议仲裁中】</strong>
+            <span>{{ row.disputeReason || '出租方已登记物品损坏，等待平台管理员核查仲裁' }}</span>
+            <span v-if="Number(row.deductedAmount) > 0">
+              （已定损扣赔押金 ¥{{ Number(row.deductedAmount).toFixed(2) }}）
+            </span>
+          </div>
+          <button type="button" class="xy-arb-link" @click="goDetail(row)">查看仲裁进度 →</button>
+        </div>
+        <div v-else-if="row.status === 'FINISHED' && row.disputeReason" class="xy-warn-bar is-resolved xy-arb-bar">
+          <div>
+            <strong>【平台仲裁结单】</strong>
+            <span>{{ row.finishRemark || '管理员已完成争议仲裁结单' }}</span>
+            <span>
+              · {{ Number(row.deductedAmount) > 0 ? `押金扣赔 ¥${Number(row.deductedAmount).toFixed(2)}，退还剩余押金 ¥${Math.max(0, Number(row.depositAmount || 0) - Number(row.deductedAmount || 0)).toFixed(2)}` : `无押金扣款，全额退还押金 ¥${Number(row.depositAmount || 0).toFixed(2)}` }}
+            </span>
+          </div>
+          <button type="button" class="xy-arb-link is-ok" @click="goDetail(row)">查看裁决详情 →</button>
         </div>
 
         <!-- 订单信息栏：显示出租方默认取货地址 -->
@@ -1385,6 +1430,59 @@ watch(() => route.query.type, (next) => {
 .review-head { margin: 0 0 3px; font-size: 12.5px; font-weight: 600; color: #333; }
 .review-body { margin: 0; font-size: 13px; color: #555; }
 .review-form { margin-top: 16px; padding-top: 14px; border-top: 1px solid #efefef; }
+
+.xy-status-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.xy-arb-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #059669;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.xy-arb-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.xy-warn-bar.is-resolved {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+  color: #065f46;
+}
+
+.xy-arb-link {
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: #dc2626;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.xy-arb-link.is-ok {
+  color: #059669;
+}
+
+.xy-arb-link:hover {
+  text-decoration: underline;
+}
 
 @media (max-width: 720px) {
   .xy-card-main { flex-direction: column; align-items: flex-start; }

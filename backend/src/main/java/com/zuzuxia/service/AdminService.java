@@ -47,9 +47,75 @@ public class AdminService {
     }
 
     public void ban(long id,boolean banned){require(id!=UserContext.requireUserId(),FORBIDDEN);require(db.update("update user set status=? where id=? and role<>'ADMIN'",banned?"BANNED":"NORMAL",id)==1,FORBIDDEN);}
-    public void delist(long id,boolean delisted){require(db.update("update item set status=? where id=?",delisted?"DELISTED":"ON_SHELF",id)==1,ITEM_NOT_FOUND);}
+    @Transactional public void delist(long id,boolean delisted){
+        var it=db.one("select id,owner_id,title from item where id=? for update",id);
+        require(it!=null,ITEM_NOT_FOUND);
+        require(db.update("update item set status=? where id=?",delisted?"DELISTED":"ON_SHELF",id)==1,ITEM_NOT_FOUND);
+        long owner=Inputs.id(it.get("ownerId"));
+        String title=String.valueOf(it.getOrDefault("title","物品"));
+        if(delisted){
+            notify.push(owner,"ITEM_AUDIT","物品已被违规下架","「"+title+"」已被管理员违规下架，如需重新上架请前往「我的发布」修改或重新发起审核","ITEM",id);
+        }else{
+            notify.push(owner,"ITEM_AUDIT","物品已恢复上架","「"+title+"」已被管理员恢复上架，现已重新展示在物品大厅","ITEM",id);
+        }
+    }
     public List<Map<String,Object>> categories(){return db.rows("select * from category order by sort,id");}
     public Map<String,Object> category(Long id,Map<String,Object>b){String name=text(b,"name",1,50),status=b.getOrDefault("status","ENABLED").toString();require(Set.of("ENABLED","DISABLED").contains(status),PARAM_ERROR);int sort=Integer.parseInt(b.getOrDefault("sort",0).toString());String icon=text(b,"icon",0,255);if(id==null)id=db.insert("insert into category(name,sort,icon,status) values(?,?,?,?)",name,sort,icon,status);else require(db.update("update category set name=?,sort=?,icon=?,status=? where id=?",name,sort,icon,status,id)==1,NOT_FOUND);return Map.of("id",id);}
     @Transactional public void deleteCategory(long id){db.one("select id from category where id=? for update",id);require(db.count("select count(*) from item where category_id=?",id)==0,CONFLICT);require(db.update("delete from category where id=?",id)==1,NOT_FOUND);}
-    public Map<String,Object> stats(){var out=new LinkedHashMap<String,Object>();out.put("userCount",db.count("select count(*) from user"));out.put("itemCount",db.count("select count(*) from item"));out.put("orderCount",db.count("select count(*) from orders"));out.put("activeOrderCount",db.count("select count(*) from orders where status in ('PENDING','RESERVED','PAID','RENTING','RETURNING','OVERDUE','DISPUTED')"));out.put("totalRentAmount",db.one("select coalesce(sum(rent_amount),0) amount from orders where status='FINISHED'").get("amount"));out.put("ordersByStatus",db.rows("select status,count(*) count from orders group by status"));return out;}
+    public Map<String,Object> stats(){
+        var out=new LinkedHashMap<String,Object>();
+        out.put("userCount",db.count("select count(*) from user"));
+        out.put("verifiedUserCount",db.count("select count(*) from user where realname_status='APPROVED'"));
+        out.put("avgCreditScore",db.one("select coalesce(round(avg(credit_score),1),80) score from user where status='NORMAL'").get("score"));
+        out.put("itemCount",db.count("select count(*) from item"));
+        out.put("onShelfItemCount",db.count("select count(*) from item where status='ON_SHELF'"));
+        out.put("pendingItemCount",db.count("select count(*) from item where status='PENDING_REVIEW'"));
+        out.put("orderCount",db.count("select count(*) from orders"));
+        out.put("finishedOrderCount",db.count("select count(*) from orders where status='FINISHED'"));
+        out.put("activeOrderCount",db.count("select count(*) from orders where status in ('PENDING','RESERVED','PAID','RENTING','RETURNING','OVERDUE','DISPUTED')"));
+        out.put("overdueOrderCount",db.count("select count(*) from orders where status='OVERDUE' or (status='RENTING' and end_date<current_date)"));
+        out.put("totalRentAmount",db.one("select coalesce(sum(rent_amount),0) amount from orders where status='FINISHED'").get("amount"));
+        out.put("activeRentAmount",db.one("select coalesce(sum(rent_amount),0) amount from orders where status in ('PAID','RENTING','RETURNING','OVERDUE','DISPUTED')").get("amount"));
+        out.put("frozenDepositTotal",db.one("select coalesce(sum(frozen_balance),0) amount from user").get("amount"));
+        out.put("ordersByStatus",db.rows("select status,count(*) count from orders group by status"));
+
+        // 近 14 天订单量与租金趋势（补齐空日期，确保折线图连续无断点）
+        java.time.LocalDate today = java.time.LocalDate.now();
+        java.time.LocalDate startDay = today.minusDays(13);
+        var rawTrend = db.rows(
+                "select date_format(created_at, '%Y-%m-%d') day_key, count(*) order_count, coalesce(sum(rent_amount),0) rent_sum "
+                        + "from orders where created_at >= ? group by day_key order by day_key asc",
+                startDay.atStartOfDay());
+        Map<String, Map<String, Object>> trendByDay = new HashMap<>();
+        for (var r : rawTrend) {
+            trendByDay.put(String.valueOf(r.get("dayKey")), r);
+        }
+        List<Map<String, Object>> dailyTrend = new ArrayList<>(14);
+        for (int i = 0; i < 14; i++) {
+            java.time.LocalDate d = startDay.plusDays(i);
+            String key = d.toString();
+            Map<String, Object> hit = trendByDay.get(key);
+            Map<String, Object> pt = new LinkedHashMap<>();
+            pt.put("date", key);
+            pt.put("label", key.substring(5).replace('-', '/'));
+            pt.put("orders", hit == null ? 0 : ((Number) hit.get("orderCount")).longValue());
+            pt.put("amount", hit == null ? 0 : hit.get("rentSum"));
+            dailyTrend.add(pt);
+        }
+        out.put("dailyTrend", dailyTrend);
+
+        // 品类在架库存与关联订单分布
+        out.put("categoryStats", db.rows("""
+                select c.id, c.name,
+                       count(distinct case when i.status='ON_SHELF' then i.id end) on_shelf_count,
+                       count(distinct i.id) item_count,
+                       count(distinct o.id) order_count
+                  from category c
+                  left join item i on i.category_id=c.id
+                  left join orders o on o.item_id=i.id
+                 group by c.id, c.name
+                 order by item_count desc, order_count desc, c.sort asc
+                """));
+        return out;
+    }
 }

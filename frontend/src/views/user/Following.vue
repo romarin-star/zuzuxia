@@ -76,16 +76,6 @@ async function contact(u) {
   }
 }
 
-function viewOwnerItems(u) {
-  router.push({
-    path: '/items',
-    query: {
-      ownerId: String(u.userId),
-      ownerName: u.nickname || u.username || ''
-    }
-  })
-}
-
 const onFocus = () => follows.ensure(true, { silent: true }).catch(() => {})
 
 onMounted(() => {
@@ -162,9 +152,6 @@ onUnmounted(() => {
           </div>
 
           <div class="follow-actions">
-            <el-button size="small" round @click="viewOwnerItems(u)">
-              TA的闲置<template v-if="u.itemCount"> ({{ u.itemCount }})</template>
-            </el-button>
             <el-button
               size="small"
               round

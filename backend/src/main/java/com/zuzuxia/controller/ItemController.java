@@ -27,6 +27,7 @@ public class ItemController {
     @PutMapping("/items/{id}")public Result<?> update(@PathVariable long id,@RequestBody Map<String,Object>b){return Result.success(items.save(id,b));}
     @DeleteMapping("/items/{id}")public Result<?> delete(@PathVariable long id){items.delete(id);return Result.success();}
     @PutMapping("/items/{id}/shelf")public Result<?> shelf(@PathVariable long id,@RequestParam boolean onShelf){items.shelf(id,onShelf);return Result.success();}
+    @PutMapping("/items/{id}/resubmit")public Result<?> resubmit(@PathVariable long id){return Result.success(items.resubmit(id));}
     @PutMapping("/items/{id}/rental-mode")public Result<?> rentalMode(@PathVariable long id,@RequestParam String rentalMode){return Result.success(items.updateRentalMode(id,rentalMode));}
     @GetMapping("/items/{id}/available-periods")public Result<?> periods(@PathVariable long id){return Result.success(items.periods(id));}
     @PostMapping("/items/{id}/available-periods")public Result<?> period(@PathVariable long id,@RequestBody Map<String,Object>b){return Result.success(items.addPeriod(id,b));}

@@ -1,5 +1,5 @@
 <script setup>
-import { ref, reactive, computed, watch } from 'vue'
+import { ref, reactive, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import request from '@/api/request'
 import { useUserStore } from '@/stores/user'
@@ -17,6 +17,8 @@ const stats = ref({})
 const recentOrders = ref([])
 const pendingCounts = ref({ items: 0, realnames: 0, disputed: 0 })
 const busy = ref(false)
+const loadError = ref('')
+const recentBusy = ref(false)
 const dialog = ref(false)
 const saving = ref(false)
 const order = ref(null)
@@ -102,8 +104,232 @@ function emitBadgeRefresh() {
   window.dispatchEvent(new CustomEvent('zuzuxia:admin-badge-refresh'))
 }
 
+/** ── 数据概览交互状态 ── */
+const trendMetric = ref('orders') // 'orders' | 'amount'
+const hoveredTrendIdx = ref(-1)
+const distTab = ref('category') // 'category' | 'status'
+const hoveredStatus = ref('')
+const recentFilter = ref('ALL') // 'ALL' | 'ACTIVE' | 'DISPUTED' | 'FINISHED'
+
+const ACTIVE_ORDER_SET = new Set(['PENDING', 'RESERVED', 'PAID', 'RENTING', 'RETURNING', 'OVERDUE', 'DISPUTED'])
+
+function safePercent(part, whole) {
+  const p = Number(part || 0)
+  const w = Number(whole || 0)
+  if (!Number.isFinite(p) || !Number.isFinite(w) || w <= 0) return 0
+  return Math.min(100, Math.max(0, Math.round((p / w) * 100)))
+}
+
+const completionRate = computed(() => safePercent(stats.value?.finishedOrderCount, stats.value?.orderCount))
+const onShelfRate = computed(() => safePercent(stats.value?.onShelfItemCount, stats.value?.itemCount))
+const verifiedRate = computed(() => safePercent(stats.value?.verifiedUserCount, stats.value?.userCount))
+const avgCreditDisplay = computed(() => {
+  const n = Number(stats.value?.avgCreditScore)
+  return Number.isFinite(n) ? n.toFixed(1) : '—'
+})
+
+/** 生成无过冲平滑三次贝塞尔路径（Horizontal-Tangent S-Curve） */
+function buildSmoothPath(points) {
+  if (!points.length) return ''
+  if (points.length === 1) return `M ${points[0].x} ${points[0].y}`
+  let d = `M ${points[0].x.toFixed(2)} ${points[0].y.toFixed(2)}`
+  for (let i = 0; i < points.length - 1; i++) {
+    const p0 = points[i]
+    const p1 = points[i + 1]
+    const midX = ((p0.x + p1.x) / 2).toFixed(2)
+    d += ` C ${midX} ${p0.y.toFixed(2)}, ${midX} ${p1.y.toFixed(2)}, ${p1.x.toFixed(2)} ${p1.y.toFixed(2)}`
+  }
+  return d
+}
+
+/** 近 14 天趋势图几何与汇总 */
+const TREND_W = 640
+const TREND_H = 208
+const TREND_PAD = { top: 18, right: 16, bottom: 28, left: 46 }
+
+const trendRaw = computed(() => {
+  const list = Array.isArray(stats.value?.dailyTrend) ? stats.value.dailyTrend : []
+  return list.map((d) => ({
+    date: String(d.date || ''),
+    label: String(d.label || ''),
+    orders: Number(d.orders || 0),
+    amount: Number(d.amount || 0)
+  }))
+})
+
+const trendSummary = computed(() => {
+  const list = trendRaw.value
+  const totalOrders = list.reduce((s, d) => s + d.orders, 0)
+  const totalAmount = list.reduce((s, d) => s + d.amount, 0)
+  const days = Math.max(list.length, 1)
+  const peakOrders = list.reduce((m, d) => Math.max(m, d.orders), 0)
+  const peakAmount = list.reduce((m, d) => Math.max(m, d.amount), 0)
+  return {
+    totalOrders,
+    totalAmount,
+    avgOrders: (totalOrders / days).toFixed(1),
+    avgAmount: totalAmount / days,
+    peakOrders,
+    peakAmount
+  }
+})
+
+const trendChart = computed(() => {
+  const list = trendRaw.value
+  const isAmount = trendMetric.value === 'amount'
+  const values = list.map((d) => (isAmount ? d.amount : d.orders))
+  const rawMax = Math.max(...values, 0)
+  const hasData = rawMax > 0
+  // 向上取整至友好的刻度上限
+  let maxVal = 4
+  if (rawMax > 0) {
+    if (isAmount) {
+      const mag = Math.pow(10, Math.floor(Math.log10(rawMax)))
+      maxVal = Math.ceil((rawMax * 1.15) / (mag / 2)) * (mag / 2)
+    } else {
+      maxVal = Math.max(4, Math.ceil((rawMax * 1.18) / 2) * 2)
+    }
+  }
+
+  const plotW = TREND_W - TREND_PAD.left - TREND_PAD.right
+  const plotH = TREND_H - TREND_PAD.top - TREND_PAD.bottom
+  const baseY = TREND_PAD.top + plotH
+  const count = list.length
+  const stepX = count > 1 ? plotW / (count - 1) : plotW
+
+  const points = list.map((d, i) => {
+    const val = isAmount ? d.amount : d.orders
+    const x = count > 1 ? TREND_PAD.left + i * stepX : TREND_PAD.left + plotW / 2
+    const ratio = maxVal > 0 ? val / maxVal : 0
+    const y = baseY - ratio * plotH
+    return { ...d, idx: i, val, x, y, showTick: i === 0 || i === count - 1 || i % 2 === 1 }
+  })
+
+  const linePath = buildSmoothPath(points)
+  const areaPath = points.length
+    ? `${linePath} L ${points[points.length - 1].x.toFixed(2)} ${baseY.toFixed(2)} L ${points[0].x.toFixed(2)} ${baseY.toFixed(2)} Z`
+    : ''
+
+  const yTicks = [0, 0.33, 0.67, 1].map((t) => {
+    const v = maxVal * t
+    const y = baseY - plotH * t
+    const text = isAmount
+      ? (v >= 1000 ? `¥${(v / 1000).toFixed(1)}k` : `¥${Math.round(v)}`)
+      : String(Math.round(v))
+    return { y, text }
+  })
+
+  const hitWidth = count > 1 ? stepX : plotW
+  return {
+    points,
+    linePath,
+    areaPath,
+    yTicks,
+    baseY,
+    hasData,
+    hitWidth,
+    stroke: isAmount ? '#6366f1' : '#fe1251',
+    gradId: isAmount ? 'trendGradIndigo' : 'trendGradBrand'
+  }
+})
+
+const activeTrendPoint = computed(() => {
+  const idx = hoveredTrendIdx.value
+  if (idx < 0 || idx >= trendChart.value.points.length) return null
+  const pt = trendChart.value.points[idx]
+  const leftPct = Math.min(82, Math.max(18, (pt.x / TREND_W) * 100))
+  return { ...pt, leftPct }
+})
+
+/** 顶部 Hero KPI 迷你 Sparkline */
+const heroSparkline = computed(() => {
+  const list = trendRaw.value
+  if (!list.length) return { line: '', area: '' }
+  const vals = list.map((d) => (d.amount > 0 ? d.amount : d.orders))
+  const maxVal = Math.max(...vals, 1)
+  const w = 116
+  const h = 36
+  const padY = 4
+  const step = list.length > 1 ? w / (list.length - 1) : w
+  const pts = vals.map((v, i) => ({
+    x: i * step,
+    y: h - padY - (v / maxVal) * (h - padY * 2)
+  }))
+  const line = buildSmoothPath(pts)
+  const area = `${line} L ${w} ${h} L 0 ${h} Z`
+  return { line, area }
+})
+
+/** 风控待办队列 */
+const queueItems = computed(() => {
+  const overdue = Number(stats.value?.overdueOrderCount || 0)
+  return [
+    {
+      key: 'items',
+      title: '待审核物品',
+      desc: '新发布闲置等待合规核验上架',
+      count: Number(pendingCounts.value.items || 0),
+      icon: 'Box',
+      tone: 'amber',
+      route: { path: '/admin/audits', query: { tab: 'items' } }
+    },
+    {
+      key: 'realnames',
+      title: '待审实名认证',
+      desc: '用户身份认证资料等待复核',
+      count: Number(pendingCounts.value.realnames || 0),
+      icon: 'Postcard',
+      tone: 'indigo',
+      route: { path: '/admin/audits', query: { tab: 'realnames' } }
+    },
+    {
+      key: 'disputed',
+      title: '争议待仲裁订单',
+      desc: '需要平台介入定损赔付或结单',
+      count: Number(pendingCounts.value.disputed || 0),
+      icon: 'Warning',
+      tone: 'rose',
+      route: { path: '/admin/disputes' }
+    },
+    {
+      key: 'overdue',
+      title: '逾期未归还预警',
+      desc: '超过约定租期仍未归还的订单',
+      count: overdue,
+      icon: 'AlarmClock',
+      tone: 'red',
+      route: { path: '/admin/orders', query: { status: 'OVERDUE' } }
+    }
+  ]
+})
+
+const totalPendingCount = computed(() => queueItems.value.reduce((s, q) => s + q.count, 0))
+
+/** 品类分布条形图 */
+const CATEGORY_BAR_COLORS = ['#fe1251', '#6366f1', '#0ea5e9', '#10b981', '#f59e0b', '#8b5cf6', '#64748b']
+const categoryChartRows = computed(() => {
+  const raw = Array.isArray(stats.value?.categoryStats) ? stats.value.categoryStats : []
+  const top = raw.slice(0, 7)
+  const maxItems = Math.max(...top.map((c) => Number(c.itemCount || 0)), 1)
+  return top.map((c, idx) => {
+    const itemCount = Number(c.itemCount || 0)
+    const onShelfCount = Number(c.onShelfCount || 0)
+    const orderCount = Number(c.orderCount || 0)
+    return {
+      id: c.id,
+      name: c.name,
+      itemCount,
+      onShelfCount,
+      orderCount,
+      totalWidth: itemCount > 0 ? Math.max(8, Math.round((itemCount / maxItems) * 100)) : 0,
+      onShelfWidth: itemCount > 0 ? Math.round((onShelfCount / maxItems) * 100) : 0,
+      color: CATEGORY_BAR_COLORS[idx % CATEGORY_BAR_COLORS.length]
+    }
+  })
+})
+
 /** 概览 SVG 环形图切片计算 */
-const DONUT_R = 66
+const DONUT_R = 60
 const DONUT_C = 2 * Math.PI * DONUT_R
 
 const statusChartRows = computed(() => {
@@ -129,62 +355,57 @@ const statusChartRows = computed(() => {
   })
 })
 
-const kpiCards = computed(() => [
-  {
-    key: 'totalRentAmount',
-    label: '已结算租金',
-    value: `¥${formatMoney(stats.value.totalRentAmount)}`,
-    sub: '已完成订单累计结算',
-    icon: 'Wallet',
-    tone: 'hero'
-  },
-  {
-    key: 'userCount',
-    label: '注册用户',
-    value: stats.value.userCount ?? '—',
-    sub: '平台实名信用用户',
-    icon: 'User',
-    tone: 'indigo',
-    to: '/admin/users'
-  },
-  {
-    key: 'itemCount',
-    label: '物品总数',
-    value: stats.value.itemCount ?? '—',
-    sub: '全品类在库与待审',
-    icon: 'Goods',
-    tone: 'violet',
-    to: '/admin/items'
-  },
-  {
-    key: 'orderCount',
-    label: '累计订单',
-    value: stats.value.orderCount ?? '—',
-    sub: '历史及当前租借单',
-    icon: 'Tickets',
-    tone: 'blue',
-    to: '/admin/orders'
-  },
-  {
-    key: 'activeOrderCount',
-    label: '进行中订单',
-    value: stats.value.activeOrderCount ?? '—',
-    sub: '履约中与待处理单',
-    icon: 'Clock',
-    tone: 'amber',
-    to: '/admin/orders'
+const donutCenterInfo = computed(() => {
+  if (hoveredStatus.value) {
+    const hit = statusChartRows.value.find((r) => r.status === hoveredStatus.value)
+    if (hit) {
+      return { value: hit.count, label: `${hit.label} · ${hit.percent}%`, color: hit.color }
+    }
   }
-])
+  return { value: stats.value?.orderCount ?? 0, label: '累计订单', color: '' }
+})
+
+/** 实时订单快捷筛选（点击争议/已完成时直查后端，避免超出前 12 条被截断） */
+const filteredRecentOrders = computed(() => {
+  const list = recentOrders.value || []
+  if (recentFilter.value === 'ACTIVE') return list.filter((o) => ACTIVE_ORDER_SET.has(o.status)).slice(0, 6)
+  if (recentFilter.value === 'DISPUTED') return list.filter((o) => o.status === 'DISPUTED').slice(0, 6)
+  if (recentFilter.value === 'FINISHED') return list.filter((o) => o.status === 'FINISHED').slice(0, 6)
+  return list.slice(0, 6)
+})
+
+async function setRecentFilter(nextFilter) {
+  recentFilter.value = nextFilter
+  if (section.value !== 'stats') return
+  recentBusy.value = true
+  try {
+    const params = { page: 1, size: nextFilter === 'ACTIVE' ? 24 : 12 }
+    if (nextFilter === 'DISPUTED' || nextFilter === 'FINISHED') {
+      params.status = nextFilter
+    }
+    const res = await request.get('/admin/orders', { params, silent: true })
+    if (recentFilter.value === nextFilter && section.value === 'stats') {
+      recentOrders.value = res?.list || []
+    }
+  } catch {} finally {
+    recentBusy.value = false
+  }
+}
 
 async function load() {
   const target = section.value
   const seq = ++loadSeq
   busy.value = true
+  loadError.value = ''
   try {
     if (target === 'stats') {
+      const recentParams = { page: 1, size: recentFilter.value === 'ACTIVE' ? 24 : 12 }
+      if (recentFilter.value === 'DISPUTED' || recentFilter.value === 'FINISHED') {
+        recentParams.status = recentFilter.value
+      }
       const [s, recent, pendingItems, pendingReals, disputed] = await Promise.all([
         request.get('/admin/stats'),
-        request.get('/admin/orders', { params: { page: 1, size: 6 }, silent: true }).catch(() => ({ list: [] })),
+        request.get('/admin/orders', { params: recentParams, silent: true }).catch(() => ({ list: [] })),
         request.get('/admin/item-audits', { params: { status: 'PENDING_REVIEW', page: 1, size: 1 }, silent: true }).catch(() => ({ total: 0 })),
         request.get('/admin/realnames', { params: { status: 'PENDING', page: 1, size: 1 }, silent: true }).catch(() => ({ total: 0 })),
         request.get('/admin/orders', { params: { status: 'DISPUTED', page: 1, size: 1 }, silent: true }).catch(() => ({ total: 0 }))
@@ -208,10 +429,34 @@ async function load() {
         total.value = v?.total || 0
       }
     }
-  } catch {} finally {
+  } catch (err) {
+    if (seq === loadSeq) {
+      loadError.value = err?.message || '数据加载失败，请确认服务已启动后重试'
+    }
+  } finally {
     if (seq === loadSeq) busy.value = false
   }
 }
+
+function handleAdminReconnect() {
+  load()
+}
+
+function handleVisibilityRecovery() {
+  if (document.visibilityState === 'visible' && loadError.value) {
+    load()
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('zuzuxia:admin-reconnected', handleAdminReconnect)
+  document.addEventListener('visibilitychange', handleVisibilityRecovery)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('zuzuxia:admin-reconnected', handleAdminReconnect)
+  document.removeEventListener('visibilitychange', handleVisibilityRecovery)
+})
 
 async function toggle(row) {
   const isUsers = section.value === 'users'
@@ -362,132 +607,435 @@ watch(
     </div>
   </div>
 
-  <!-- ═══════════════ 概览工作台 ═══════════════ -->
-  <template v-if="section === 'stats'">
-    <!-- 5 张语义化 KPI 卡 -->
-    <section v-loading="busy" class="kpi-grid">
-      <div
-        v-for="card in kpiCards"
-        :key="card.key"
-        class="kpi-card"
-        :class="[`kpi-card--${card.tone}`, { 'is-clickable': !!card.to }]"
-        @click="card.to && router.push(card.to)"
-      >
-        <div class="kpi-top">
-          <span class="kpi-label">{{ card.label }}</span>
-          <span class="kpi-icon" :class="`kpi-icon--${card.tone}`">
-            <el-icon :size="18"><component :is="card.icon" /></el-icon>
+  <!-- ═══════════════ 概览工作台（Bento Grid 现代运营驾驶舱） ═══════════════ -->
+  <div v-if="section === 'stats'" v-loading="busy" class="bento-overview">
+    <div v-if="loadError" class="bento-error-bar">
+      <span><el-icon><WarningFilled /></el-icon>{{ loadError }}</span>
+      <el-button size="small" type="primary" plain @click="load()">重新加载</el-button>
+    </div>
+    <!-- Row 1：4 列核心指标 Bento 条 -->
+    <section class="bento-kpi-row">
+      <!-- 1. 累计结算租金（Hero + 迷你趋势曲线） -->
+      <article class="bento-kpi bento-kpi--hero" @click="router.push('/admin/orders')">
+        <div class="bento-kpi-head">
+          <span class="bento-kpi-label">累计结算租金</span>
+          <span class="bento-kpi-badge bento-kpi-badge--brand">已完结</span>
+        </div>
+        <div class="bento-kpi-hero-body">
+          <strong class="bento-kpi-value bento-kpi-value--brand">¥{{ formatMoney(stats.totalRentAmount) }}</strong>
+          <svg v-if="heroSparkline.line" viewBox="0 0 116 36" class="kpi-sparkline" aria-hidden="true">
+            <defs>
+              <linearGradient id="sparkGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#fe1251" stop-opacity="0.22" />
+                <stop offset="100%" stop-color="#fe1251" stop-opacity="0" />
+              </linearGradient>
+            </defs>
+            <path :d="heroSparkline.area" fill="url(#sparkGrad)" />
+            <path :d="heroSparkline.line" fill="none" stroke="#fe1251" stroke-width="2" stroke-linecap="round" />
+          </svg>
+        </div>
+        <div class="bento-kpi-foot">
+          <span>在租租金 <b>¥{{ formatMoney(stats.activeRentAmount) }}</b></span>
+          <span class="foot-dot">·</span>
+          <span>托管押金 <b>¥{{ formatMoney(stats.frozenDepositTotal) }}</b></span>
+        </div>
+      </article>
+
+      <!-- 2. 租借订单履约 -->
+      <article class="bento-kpi" @click="router.push('/admin/orders')">
+        <div class="bento-kpi-head">
+          <span class="bento-kpi-label">租借订单履约</span>
+          <span class="bento-kpi-badge bento-kpi-badge--blue">进行中 {{ stats.activeOrderCount ?? 0 }}</span>
+        </div>
+        <div class="bento-kpi-metric-line">
+          <strong class="bento-kpi-value">{{ stats.orderCount ?? 0 }}</strong>
+          <span class="bento-kpi-unit">笔</span>
+        </div>
+        <div class="bento-kpi-meter">
+          <div class="bento-meter-meta">
+            <span>履约完成率</span>
+            <b>{{ completionRate }}%</b>
+          </div>
+          <div class="bento-meter-track">
+            <i class="bento-meter-fill bento-meter-fill--blue" :style="{ width: completionRate + '%' }" />
+          </div>
+        </div>
+      </article>
+
+      <!-- 3. 平台在架物品 -->
+      <article class="bento-kpi" @click="router.push('/admin/items')">
+        <div class="bento-kpi-head">
+          <span class="bento-kpi-label">平台在架物品</span>
+          <span class="bento-kpi-badge" :class="(stats.pendingItemCount || pendingCounts.items) > 0 ? 'bento-kpi-badge--amber' : 'bento-kpi-badge--slate'">
+            待审 {{ stats.pendingItemCount ?? pendingCounts.items }}
           </span>
         </div>
-        <strong class="kpi-value">{{ card.value }}</strong>
-        <span class="kpi-sub">{{ card.sub }}</span>
-      </div>
+        <div class="bento-kpi-metric-line">
+          <strong class="bento-kpi-value">{{ stats.onShelfItemCount ?? 0 }}</strong>
+          <span class="bento-kpi-unit">/ {{ stats.itemCount ?? 0 }} 总库</span>
+        </div>
+        <div class="bento-kpi-meter">
+          <div class="bento-meter-meta">
+            <span>在架可租率</span>
+            <b>{{ onShelfRate }}%</b>
+          </div>
+          <div class="bento-meter-track">
+            <i class="bento-meter-fill bento-meter-fill--emerald" :style="{ width: onShelfRate + '%' }" />
+          </div>
+        </div>
+      </article>
+
+      <!-- 4. 实名信用用户 -->
+      <article class="bento-kpi" @click="router.push('/admin/users')">
+        <div class="bento-kpi-head">
+          <span class="bento-kpi-label">实名信用用户</span>
+          <span class="bento-kpi-badge bento-kpi-badge--indigo">均分 {{ avgCreditDisplay }}</span>
+        </div>
+        <div class="bento-kpi-metric-line">
+          <strong class="bento-kpi-value">{{ stats.userCount ?? 0 }}</strong>
+          <span class="bento-kpi-unit">人（已实名 {{ stats.verifiedUserCount ?? 0 }}）</span>
+        </div>
+        <div class="bento-kpi-meter">
+          <div class="bento-meter-meta">
+            <span>实名认证覆盖</span>
+            <b>{{ verifiedRate }}%</b>
+          </div>
+          <div class="bento-meter-track">
+            <i class="bento-meter-fill bento-meter-fill--indigo" :style="{ width: verifiedRate + '%' }" />
+          </div>
+        </div>
+      </article>
     </section>
 
-    <!-- 3 项待办快捷入口 -->
-    <section class="todo-strip">
-      <button type="button" class="todo-tile" :class="{ 'has-alert': pendingCounts.items > 0 }" @click="router.push({ path: '/admin/audits', query: { tab: 'items' } })">
-        <span class="todo-icon todo-icon--amber"><el-icon :size="18"><Box /></el-icon></span>
-        <span class="todo-body">
-          <strong>待审核物品</strong>
-          <span>新发布待核验上架</span>
-        </span>
-        <strong class="todo-num">{{ pendingCounts.items }}</strong>
-        <el-icon class="todo-arrow"><ArrowRight /></el-icon>
-      </button>
-
-      <button type="button" class="todo-tile" :class="{ 'has-alert': pendingCounts.realnames > 0 }" @click="router.push({ path: '/admin/audits', query: { tab: 'realnames' } })">
-        <span class="todo-icon todo-icon--indigo"><el-icon :size="18"><Postcard /></el-icon></span>
-        <span class="todo-body">
-          <strong>待审实名认证</strong>
-          <span>身份资料等待核验</span>
-        </span>
-        <strong class="todo-num">{{ pendingCounts.realnames }}</strong>
-        <el-icon class="todo-arrow"><ArrowRight /></el-icon>
-      </button>
-
-      <button type="button" class="todo-tile" :class="{ 'has-danger': pendingCounts.disputed > 0 }" @click="router.push({ path: '/admin/orders', query: { status: 'DISPUTED' } })">
-        <span class="todo-icon todo-icon--rose"><el-icon :size="18"><Warning /></el-icon></span>
-        <span class="todo-body">
-          <strong>争议待仲裁订单</strong>
-          <span>需要介入定损或结单</span>
-        </span>
-        <strong class="todo-num">{{ pendingCounts.disputed }}</strong>
-        <el-icon class="todo-arrow"><ArrowRight /></el-icon>
-      </button>
-    </section>
-
-    <!-- 双栏分析面板：左 环形分布图 / 右 最新订单动态 -->
-    <section class="dashboard-grid">
-      <el-card class="panel-card">
-        <div class="panel-head">
+    <!-- Row 2：非对称 12 列主控区（8 列 14 天趋势图 + 4 列风控待办中心） -->
+    <section class="bento-grid-12">
+      <!-- 左 8 列：近 14 天交易趋势交互面积图 -->
+      <article class="bento-card bento-span-8">
+        <div class="bento-card-head">
           <div>
-            <h2>订单状态分布</h2>
-            <p>按当前全部订单状态实时统计占比</p>
+            <h2>近 14 天交易趋势</h2>
+            <p>按自然日聚合平台新增租借订单与租金走势，悬浮查看每日明细</p>
           </div>
-          <span class="panel-tag">共 {{ stats.orderCount ?? 0 }} 笔</span>
-        </div>
-
-        <div v-if="statusChartRows.length" class="donut-layout">
-          <div class="donut-box">
-            <svg viewBox="0 0 168 168" class="donut-svg" aria-label="订单状态环形图">
-              <circle cx="84" cy="84" :r="DONUT_R" fill="none" stroke="#eef1f6" stroke-width="18" />
-              <circle
-                v-for="seg in statusChartRows"
-                :key="seg.status"
-                cx="84"
-                cy="84"
-                :r="DONUT_R"
-                fill="none"
-                :stroke="seg.color"
-                stroke-width="18"
-                stroke-linecap="butt"
-                :stroke-dasharray="seg.dashArray"
-                :stroke-dashoffset="seg.dashOffset"
-                transform="rotate(-90 84 84)"
-              />
-            </svg>
-            <div class="donut-center">
-              <strong>{{ stats.orderCount ?? 0 }}</strong>
-              <span>总订单</span>
-            </div>
-          </div>
-
-          <div class="status-legend">
-            <div
-              v-for="row in statusChartRows"
-              :key="row.status"
-              class="legend-row"
-              @click="router.push({ path: '/admin/orders', query: { status: row.status } })"
-            >
-              <span class="legend-dot" :style="{ background: row.color }" />
-              <span class="legend-name">{{ row.label }}</span>
-              <span class="legend-track">
-                <i :style="{ width: Math.max(row.percent, 4) + '%', background: row.color }" />
-              </span>
-              <span class="legend-count">{{ row.count }}</span>
-              <span class="legend-pct">{{ row.percent }}%</span>
-            </div>
+          <div class="seg-control" role="tablist" aria-label="趋势指标切换">
+            <button
+              type="button"
+              class="seg-btn"
+              :class="{ 'is-active': trendMetric === 'orders' }"
+              @click="trendMetric = 'orders'"
+            >订单量</button>
+            <button
+              type="button"
+              class="seg-btn"
+              :class="{ 'is-active': trendMetric === 'amount' }"
+              @click="trendMetric = 'amount'"
+            >租金收入</button>
           </div>
         </div>
-        <el-empty v-else description="暂无订单统计数据" :image-size="72" />
-      </el-card>
 
-      <el-card class="panel-card">
-        <div class="panel-head">
-          <div>
-            <h2>最新订单动态</h2>
-            <p>点击任意订单可直接查看详情或处理押金</p>
+        <div class="trend-summary-bar">
+          <div class="trend-stat">
+            <span>14 天累计订单</span>
+            <strong>{{ trendSummary.totalOrders }} 笔</strong>
           </div>
-          <router-link class="panel-link" to="/admin/orders">查看全部 →</router-link>
+          <div class="trend-stat">
+            <span>14 天新增租金</span>
+            <strong>¥{{ formatMoney(trendSummary.totalAmount) }}</strong>
+          </div>
+          <div class="trend-stat">
+            <span>{{ trendMetric === 'orders' ? '日均订单' : '日均租金' }}</span>
+            <strong>{{ trendMetric === 'orders' ? `${trendSummary.avgOrders} 笔` : `¥${formatMoney(trendSummary.avgAmount)}` }}</strong>
+          </div>
+          <div class="trend-stat">
+            <span>{{ trendMetric === 'orders' ? '单日峰值' : '单日峰值租金' }}</span>
+            <strong>{{ trendMetric === 'orders' ? `${trendSummary.peakOrders} 笔` : `¥${formatMoney(trendSummary.peakAmount)}` }}</strong>
+          </div>
         </div>
 
-        <div v-if="recentOrders.length" class="recent-list">
+        <div class="trend-stage" @mouseleave="hoveredTrendIdx = -1">
+          <!-- 悬浮 Tooltip -->
           <div
-            v-for="o in recentOrders"
+            v-if="activeTrendPoint"
+            class="trend-tooltip"
+            :style="{ left: activeTrendPoint.leftPct + '%' }"
+          >
+            <span class="trend-tooltip-date">{{ activeTrendPoint.date }}</span>
+            <div class="trend-tooltip-row">
+              <i style="background: #fe1251" />
+              <span>新增订单</span>
+              <strong>{{ activeTrendPoint.orders }} 笔</strong>
+            </div>
+            <div class="trend-tooltip-row">
+              <i style="background: #6366f1" />
+              <span>租金金额</span>
+              <strong>¥{{ formatMoney(activeTrendPoint.amount) }}</strong>
+            </div>
+          </div>
+
+          <svg :viewBox="`0 0 ${TREND_W} ${TREND_H}`" class="trend-svg" aria-label="近14天交易趋势图">
+            <defs>
+              <linearGradient id="trendGradBrand" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#fe1251" stop-opacity="0.22" />
+                <stop offset="100%" stop-color="#fe1251" stop-opacity="0.01" />
+              </linearGradient>
+              <linearGradient id="trendGradIndigo" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#6366f1" stop-opacity="0.22" />
+                <stop offset="100%" stop-color="#6366f1" stop-opacity="0.01" />
+              </linearGradient>
+            </defs>
+
+            <!-- 水平网格线 & Y 轴刻度 -->
+            <g v-for="(tk, idx) in trendChart.yTicks" :key="idx">
+              <line
+                :x1="TREND_PAD.left"
+                :x2="TREND_W - TREND_PAD.right"
+                :y1="tk.y"
+                :y2="tk.y"
+                stroke="#edf0f5"
+                :stroke-dasharray="idx === 0 ? '' : '4 4'"
+              />
+              <text
+                :x="TREND_PAD.left - 8"
+                :y="tk.y + 4"
+                text-anchor="end"
+                class="chart-axis-text"
+              >{{ tk.text }}</text>
+            </g>
+
+            <!-- 渐变填充与平滑折线 -->
+            <path v-if="trendChart.areaPath" :d="trendChart.areaPath" :fill="`url(#${trendChart.gradId})`" />
+            <path
+              v-if="trendChart.linePath"
+              :d="trendChart.linePath"
+              fill="none"
+              :stroke="trendChart.stroke"
+              stroke-width="2.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+
+            <!-- 悬浮准星线 -->
+            <line
+              v-if="activeTrendPoint"
+              :x1="activeTrendPoint.x"
+              :x2="activeTrendPoint.x"
+              :y1="TREND_PAD.top"
+              :y2="trendChart.baseY"
+              stroke="#cbd5e1"
+              stroke-dasharray="3 3"
+              stroke-width="1.2"
+            />
+
+            <!-- 数据点与 X 轴标签 -->
+            <g v-for="pt in trendChart.points" :key="pt.date">
+              <circle
+                v-if="pt.val > 0 || hoveredTrendIdx === pt.idx"
+                :cx="pt.x"
+                :cy="pt.y"
+                :r="hoveredTrendIdx === pt.idx ? 5 : 3"
+                :fill="hoveredTrendIdx === pt.idx ? trendChart.stroke : '#fff'"
+                :stroke="trendChart.stroke"
+                :stroke-width="hoveredTrendIdx === pt.idx ? 2.5 : 2"
+              />
+              <text
+                v-if="pt.showTick"
+                :x="pt.x"
+                :y="TREND_H - 7"
+                text-anchor="middle"
+                class="chart-axis-text"
+                :class="{ 'is-active': hoveredTrendIdx === pt.idx }"
+              >{{ pt.label }}</text>
+              <!-- 透明交互热区 -->
+              <rect
+                :x="pt.x - trendChart.hitWidth / 2"
+                :y="TREND_PAD.top"
+                :width="trendChart.hitWidth"
+                :height="trendChart.baseY - TREND_PAD.top"
+                fill="transparent"
+                style="cursor: crosshair"
+                @mouseenter="hoveredTrendIdx = pt.idx"
+              />
+            </g>
+          </svg>
+
+          <div v-if="!trendChart.hasData" class="trend-empty-badge">近 14 天暂无新增交易记录</div>
+        </div>
+      </article>
+
+      <!-- 右 4 列：风控待办中心 Action Queue -->
+      <article class="bento-card bento-span-4 bento-queue-card">
+        <div class="bento-card-head">
+          <div>
+            <h2>风控待办中心</h2>
+            <p>需要管理员优先处理的审核与异常</p>
+          </div>
+          <span class="queue-status-pill" :class="totalPendingCount > 0 ? 'is-pending' : 'is-clear'">
+            <i />{{ totalPendingCount > 0 ? `待处理 ${totalPendingCount}` : '全部清零' }}
+          </span>
+        </div>
+
+        <div class="queue-list">
+          <button
+            v-for="q in queueItems"
+            :key="q.key"
+            type="button"
+            class="queue-row"
+            :class="{ 'has-count': q.count > 0, [`queue-row--${q.tone}`]: q.count > 0 }"
+            @click="router.push(q.route)"
+          >
+            <span class="queue-icon" :class="`queue-icon--${q.tone}`">
+              <el-icon :size="16"><component :is="q.icon" /></el-icon>
+            </span>
+            <span class="queue-body">
+              <strong>{{ q.title }}</strong>
+              <span>{{ q.desc }}</span>
+            </span>
+            <span class="queue-count" :class="{ 'is-zero': q.count === 0 }">{{ q.count }}</span>
+            <el-icon class="queue-chevron"><ArrowRight /></el-icon>
+          </button>
+        </div>
+
+        <div class="queue-shortcuts">
+          <button type="button" class="shortcut-btn" @click="router.push('/admin/audits')">
+            <el-icon><Checked /></el-icon>进入审核中心
+          </button>
+          <button type="button" class="shortcut-btn" @click="router.push('/admin/disputes')">
+            <el-icon><Warning /></el-icon>进入争议仲裁
+          </button>
+        </div>
+      </article>
+    </section>
+
+    <!-- Row 3：非对称 12 列分析区（5 列品类/状态双视角 + 7 列实时订单动态） -->
+    <section class="bento-grid-12">
+      <!-- 左 5 列：品类库存分布 / 订单状态分布 切换卡 -->
+      <article class="bento-card bento-span-5">
+        <div class="bento-card-head">
+          <div>
+            <h2>{{ distTab === 'category' ? '品类库存分布' : '订单状态分布' }}</h2>
+            <p>{{ distTab === 'category' ? '各分类在架物品与历史订单活跃度' : '悬浮查看单项占比，点击直达筛选列表' }}</p>
+          </div>
+          <div class="seg-control" role="tablist" aria-label="分布视图切换">
+            <button
+              type="button"
+              class="seg-btn"
+              :class="{ 'is-active': distTab === 'category' }"
+              @click="distTab = 'category'"
+            >品类</button>
+            <button
+              type="button"
+              class="seg-btn"
+              :class="{ 'is-active': distTab === 'status' }"
+              @click="distTab = 'status'"
+            >状态</button>
+          </div>
+        </div>
+
+        <!-- 视图 A：品类水平条形图 -->
+        <div v-if="distTab === 'category'">
+          <div v-if="categoryChartRows.length" class="cat-bar-list">
+            <div
+              v-for="cat in categoryChartRows"
+              :key="cat.id"
+              class="cat-bar-row"
+              @click="router.push('/admin/items')"
+            >
+              <div class="cat-bar-top">
+                <span class="cat-bar-name">
+                  <i :style="{ background: cat.color }" />{{ cat.name }}
+                </span>
+                <span class="cat-bar-nums">
+                  <b>{{ cat.onShelfCount }}</b> 在架 / {{ cat.itemCount }} 件 · {{ cat.orderCount }} 单
+                </span>
+              </div>
+              <div class="cat-bar-track">
+                <span class="cat-bar-total" :style="{ width: cat.totalWidth + '%' }" />
+                <span class="cat-bar-active" :style="{ width: cat.onShelfWidth + '%', background: cat.color }" />
+              </div>
+            </div>
+          </div>
+          <el-empty v-else description="暂无品类统计数据" :image-size="68" />
+        </div>
+
+        <!-- 视图 B：订单状态交互环形图 -->
+        <div v-else>
+          <div v-if="statusChartRows.length" class="donut-layout" @mouseleave="hoveredStatus = ''">
+            <div class="donut-box">
+              <svg viewBox="0 0 156 156" class="donut-svg" aria-label="订单状态环形图">
+                <circle cx="78" cy="78" :r="DONUT_R" fill="none" stroke="#eef1f6" stroke-width="16" />
+                <circle
+                  v-for="seg in statusChartRows"
+                  :key="seg.status"
+                  cx="78"
+                  cy="78"
+                  :r="DONUT_R"
+                  fill="none"
+                  :stroke="seg.color"
+                  :stroke-width="hoveredStatus === seg.status ? 19 : 16"
+                  stroke-linecap="butt"
+                  :stroke-dasharray="seg.dashArray"
+                  :stroke-dashoffset="seg.dashOffset"
+                  :opacity="hoveredStatus && hoveredStatus !== seg.status ? 0.28 : 1"
+                  transform="rotate(-90 78 78)"
+                  style="cursor: pointer; transition: opacity 0.16s ease, stroke-width 0.16s ease"
+                  @mouseenter="hoveredStatus = seg.status"
+                  @click="router.push({ path: '/admin/orders', query: { status: seg.status } })"
+                />
+              </svg>
+              <div class="donut-center">
+                <strong :style="donutCenterInfo.color ? { color: donutCenterInfo.color } : undefined">
+                  {{ donutCenterInfo.value }}
+                </strong>
+                <span>{{ donutCenterInfo.label }}</span>
+              </div>
+            </div>
+
+            <div class="status-legend">
+              <div
+                v-for="row in statusChartRows"
+                :key="row.status"
+                class="legend-row"
+                :class="{ 'is-highlighted': hoveredStatus === row.status }"
+                @mouseenter="hoveredStatus = row.status"
+                @click="router.push({ path: '/admin/orders', query: { status: row.status } })"
+              >
+                <span class="legend-dot" :style="{ background: row.color }" />
+                <span class="legend-name">{{ row.label }}</span>
+                <span class="legend-track">
+                  <i :style="{ width: Math.max(row.percent, 4) + '%', background: row.color }" />
+                </span>
+                <span class="legend-count">{{ row.count }}</span>
+                <span class="legend-pct">{{ row.percent }}%</span>
+              </div>
+            </div>
+          </div>
+          <el-empty v-else description="暂无订单统计数据" :image-size="68" />
+        </div>
+      </article>
+
+      <!-- 右 7 列：实时订单动态（带快捷筛选胶囊） -->
+      <article class="bento-card bento-span-7">
+        <div class="bento-card-head">
+          <div>
+            <h2>实时订单动态</h2>
+            <p>点击任意订单行可直接查看详情、扣减押金或仲裁结单</p>
+          </div>
+          <div class="orders-head-right">
+            <div class="seg-control seg-control--compact" role="tablist" aria-label="订单快捷筛选">
+              <button type="button" class="seg-btn" :class="{ 'is-active': recentFilter === 'ALL' }" @click="setRecentFilter('ALL')">全部</button>
+              <button type="button" class="seg-btn" :class="{ 'is-active': recentFilter === 'ACTIVE' }" @click="setRecentFilter('ACTIVE')">进行中</button>
+              <button type="button" class="seg-btn" :class="{ 'is-active': recentFilter === 'DISPUTED' }" @click="setRecentFilter('DISPUTED')">争议</button>
+              <button type="button" class="seg-btn" :class="{ 'is-active': recentFilter === 'FINISHED' }" @click="setRecentFilter('FINISHED')">已完成</button>
+            </div>
+            <router-link class="panel-link" to="/admin/orders">全部 →</router-link>
+          </div>
+        </div>
+
+        <div v-if="filteredRecentOrders.length" v-loading="recentBusy" class="recent-list">
+          <div
+            v-for="o in filteredRecentOrders"
             :key="o.id"
             class="recent-row"
-            @click="showOrder(o)"
+            @click="o.status === 'DISPUTED' ? router.push({ path: '/admin/disputes', query: { orderId: o.id } }) : showOrder(o)"
           >
             <img v-if="thumbOf(o)" class="recent-thumb" :src="thumbOf(o)" :alt="o.itemTitle" />
             <div v-else class="recent-thumb recent-thumb--empty"><el-icon><Goods /></el-icon></div>
@@ -511,12 +1059,13 @@ watch(
               <strong>¥{{ formatMoney(o.totalAmount) }}</strong>
               <span>租金 ¥{{ o.rentAmount }}</span>
             </div>
+            <el-icon class="recent-chevron"><ArrowRight /></el-icon>
           </div>
         </div>
-        <el-empty v-else description="暂无最新订单" :image-size="72" />
-      </el-card>
+        <el-empty v-else description="当前筛选条件下暂无订单" :image-size="68" />
+      </article>
     </section>
-  </template>
+  </div>
 
   <!-- ═══════════════ 业务数据表格 ═══════════════ -->
   <el-card v-else class="table-card">
@@ -767,8 +1316,8 @@ watch(
             size="small"
             :type="row.status === 'DISPUTED' ? 'danger' : canDeduct(row.status) ? 'primary' : 'default'"
             :plain="row.status !== 'DISPUTED'"
-            @click="showOrder(row)"
-          >{{ row.status === 'DISPUTED' ? '争议仲裁' : canDeduct(row.status) ? '押金处理' : '查看详情' }}</el-button>
+            @click="row.status === 'DISPUTED' ? router.push({ path: '/admin/disputes', query: { orderId: row.id } }) : showOrder(row)"
+          >{{ row.status === 'DISPUTED' ? '去仲裁' : canDeduct(row.status) ? '押金处理' : '查看详情' }}</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -949,61 +1498,476 @@ watch(
   box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.22);
 }
 
-/* ── KPI 网格 ── */
-.kpi-grid {
-  display: grid;
-  grid-template-columns: 1.35fr repeat(4, minmax(0, 1fr));
-  gap: 14px;
-  margin-bottom: 16px;
-}
-
-.kpi-card {
-  position: relative;
+/* ── Bento Grid 现代运营驾驶舱 ── */
+.bento-overview {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 20px 22px;
+  gap: 16px;
+}
+
+.bento-error-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 16px;
+  border-radius: 12px;
+  background: #fff5f5;
+  border: 1px solid #fecaca;
+  color: #b91c1c;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.bento-error-bar > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.bento-kpi-row {
+  display: grid;
+  grid-template-columns: 1.25fr repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.bento-kpi {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 20px;
   border-radius: 16px;
   background: #fff;
-  border: 1px solid var(--line);
-  box-shadow: var(--shadow-card);
-  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
-}
-
-.kpi-card.is-clickable {
+  border: 1px solid #eaedf3;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
   cursor: pointer;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
 }
 
-.kpi-card.is-clickable:hover {
+.bento-kpi:hover {
   transform: translateY(-2px);
-  box-shadow: var(--shadow-card-hover);
-  border-color: #d0d7e5;
+  border-color: #d5dce8;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.05);
 }
 
-.kpi-card--hero {
-  background: linear-gradient(135deg, #fff5f8 0%, #ffffff 68%);
-  border-color: #ffd4e0;
-  color: var(--ink);
+.bento-kpi--hero {
+  background: linear-gradient(145deg, #fff6f9 0%, #ffffff 62%);
+  border-color: #ffd8e4;
 }
 
-.kpi-top {
+.bento-kpi--hero:hover {
+  border-color: #fda4bd;
+}
+
+.bento-kpi-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
 
-.kpi-label {
+.bento-kpi-label {
   font-size: 12.5px;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--muted);
 }
 
-.kpi-card--hero .kpi-label {
-  color: var(--brand-deep);
+.bento-kpi-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-.kpi-icon {
+.bento-kpi-badge--brand { background: #ffe4ec; color: #d60d43; }
+.bento-kpi-badge--blue { background: #eff6ff; color: #2563eb; }
+.bento-kpi-badge--amber { background: #fffbeb; color: #d97706; }
+.bento-kpi-badge--indigo { background: #eef2ff; color: #4f46e5; }
+.bento-kpi-badge--slate { background: #f1f5f9; color: #64748b; }
+
+.bento-kpi-hero-body {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.bento-kpi-metric-line {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.bento-kpi-value {
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 900;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.bento-kpi-value--brand {
+  color: var(--brand);
+}
+
+.bento-kpi-unit {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+.kpi-sparkline {
+  width: 112px;
+  height: 36px;
+  flex: none;
+  overflow: visible;
+}
+
+.bento-kpi-foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+.bento-kpi-foot b {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.foot-dot {
+  color: #cbd5e1;
+}
+
+.bento-kpi-meter {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bento-meter-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--subtle);
+}
+
+.bento-meter-meta b {
+  color: var(--ink);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.bento-meter-track {
+  height: 6px;
+  border-radius: 999px;
+  background: #eff2f7;
+  overflow: hidden;
+}
+
+.bento-meter-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.35s ease;
+}
+
+.bento-meter-fill--blue { background: linear-gradient(90deg, #3b82f6, #60a5fa); }
+.bento-meter-fill--emerald { background: linear-gradient(90deg, #10b981, #34d399); }
+.bento-meter-fill--indigo { background: linear-gradient(90deg, #6366f1, #818cf8); }
+
+/* ── 12 列非对称 Bento 网格 ── */
+.bento-grid-12 {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 16px;
+  align-items: stretch;
+}
+
+.bento-span-8 { grid-column: span 8; }
+.bento-span-7 { grid-column: span 7; }
+.bento-span-5 { grid-column: span 5; }
+.bento-span-4 { grid-column: span 4; }
+
+.bento-card {
+  display: flex;
+  flex-direction: column;
+  padding: 20px 22px;
+  border-radius: 16px;
+  background: #fff;
+  border: 1px solid #eaedf3;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+
+.bento-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.bento-card-head h2 {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 800;
+  color: var(--ink);
+  letter-spacing: -0.01em;
+}
+
+.bento-card-head p {
+  margin: 3px 0 0;
+  font-size: 12px;
+  color: var(--subtle);
+}
+
+/* ── 分段胶囊切换器（Linear/Shadcn 风格） ── */
+.seg-control {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: 10px;
+  background: #f3f5f9;
+  border: 1px solid #e9edf4;
+  flex: none;
+}
+
+.seg-btn {
+  height: 26px;
+  padding: 0 11px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s ease;
+  white-space: nowrap;
+}
+
+.seg-btn:hover {
+  color: var(--ink);
+}
+
+.seg-btn.is-active {
+  background: #fff;
+  color: var(--ink);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+
+.seg-control--compact .seg-btn {
+  height: 24px;
+  padding: 0 9px;
+  font-size: 11.5px;
+}
+
+/* ── 近 14 天趋势面积图 ── */
+.trend-summary-bar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #f8f9fc;
+  border: 1px solid #eef1f6;
+  margin-bottom: 14px;
+}
+
+.trend-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.trend-stat span {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--subtle);
+}
+
+.trend-stat strong {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.trend-stage {
+  position: relative;
+  flex: 1;
+  min-height: 210px;
+}
+
+.trend-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  overflow: visible;
+}
+
+.chart-axis-text {
+  fill: #94a3b8;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-axis-text.is-active {
+  fill: var(--ink);
+  font-weight: 800;
+}
+
+.trend-tooltip {
+  position: absolute;
+  top: 4px;
+  transform: translateX(-50%);
+  z-index: 4;
+  min-width: 152px;
+  padding: 9px 12px;
+  border-radius: 11px;
+  background: rgba(17, 24, 39, 0.94);
+  color: #fff;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.22);
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.trend-tooltip-date {
+  font-size: 11px;
+  font-weight: 700;
+  color: #cbd5e1;
+  font-variant-numeric: tabular-nums;
+}
+
+.trend-tooltip-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+}
+
+.trend-tooltip-row i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.trend-tooltip-row span {
+  color: #e2e8f0;
+  flex: 1;
+}
+
+.trend-tooltip-row strong {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.trend-empty-badge {
+  position: absolute;
+  left: 50%;
+  top: 44%;
+  transform: translate(-50%, -50%);
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  font-size: 12px;
+  color: var(--subtle);
+  pointer-events: none;
+}
+
+/* ── 风控待办中心 Action Queue ── */
+.bento-queue-card {
+  justify-content: space-between;
+}
+
+.queue-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.queue-status-pill i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.queue-status-pill.is-pending {
+  background: #fff1f5;
+  color: #d60d43;
+}
+
+.queue-status-pill.is-pending i {
+  background: #fe1251;
+}
+
+.queue-status-pill.is-clear {
+  background: #ecfdf5;
+  color: #059669;
+}
+
+.queue-status-pill.is-clear i {
+  background: #10b981;
+}
+
+.queue-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+}
+
+.queue-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  border: 1px solid #edf0f5;
+  background: #fafbfd;
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.queue-row:hover {
+  background: #fff;
+  border-color: #cbd5e1;
+  transform: translateX(2px);
+}
+
+.queue-row.has-count.queue-row--amber { background: #fffdf5; border-color: #fde68a; }
+.queue-row.has-count.queue-row--indigo { background: #f8f9ff; border-color: #c7d2fe; }
+.queue-row.has-count.queue-row--rose,
+.queue-row.has-count.queue-row--red { background: #fff7f7; border-color: #fecaca; }
+
+.queue-icon {
   width: 34px;
   height: 34px;
   border-radius: 10px;
@@ -1012,88 +1976,12 @@ watch(
   flex: none;
 }
 
-.kpi-icon--hero { background: var(--brand-soft); color: var(--brand); }
-.kpi-icon--indigo { background: var(--tone-indigo-bg); color: var(--tone-indigo); }
-.kpi-icon--violet { background: var(--tone-violet-bg); color: var(--tone-violet); }
-.kpi-icon--blue { background: var(--tone-blue-bg); color: var(--tone-blue); }
-.kpi-icon--amber { background: var(--tone-amber-bg); color: #d97706; }
+.queue-icon--amber { background: #fef3c7; color: #d97706; }
+.queue-icon--indigo { background: #e0e7ff; color: #4f46e5; }
+.queue-icon--rose { background: #ffe4e6; color: #e11d48; }
+.queue-icon--red { background: #fee2e2; color: #dc2626; }
 
-.kpi-value {
-  font-family: var(--font-display);
-  font-size: 28px;
-  font-weight: 900;
-  letter-spacing: -0.03em;
-  line-height: 1.15;
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-}
-
-.kpi-card--hero .kpi-value {
-  color: var(--brand);
-}
-
-.kpi-sub {
-  font-size: 12px;
-  color: var(--subtle);
-}
-
-.kpi-card--hero .kpi-sub {
-  color: var(--muted);
-}
-
-/* ── 待办快捷条 ── */
-.todo-strip {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 14px;
-  margin-bottom: 18px;
-}
-
-.todo-tile {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 15px 18px;
-  border-radius: 14px;
-  border: 1px solid var(--line);
-  background: #fff;
-  box-shadow: var(--shadow-card);
-  text-align: left;
-  font-family: inherit;
-  cursor: pointer;
-  transition: all 0.16s ease;
-}
-
-.todo-tile:hover {
-  transform: translateY(-1px);
-  border-color: #cbd4e3;
-  box-shadow: var(--shadow-card-hover);
-}
-
-.todo-tile.has-alert {
-  border-color: #fde68a;
-  background: linear-gradient(90deg, #fffdf5 0%, #ffffff 60%);
-}
-
-.todo-tile.has-danger {
-  border-color: #fecaca;
-  background: linear-gradient(90deg, #fff7f7 0%, #ffffff 60%);
-}
-
-.todo-icon {
-  width: 38px;
-  height: 38px;
-  border-radius: 11px;
-  display: grid;
-  place-items: center;
-  flex: none;
-}
-
-.todo-icon--amber { background: var(--tone-amber-bg); color: #d97706; }
-.todo-icon--indigo { background: var(--tone-indigo-bg); color: var(--tone-indigo); }
-.todo-icon--rose { background: var(--tone-rose-bg); color: var(--tone-rose); }
-
-.todo-body {
+.queue-body {
   flex: 1;
   min-width: 0;
   display: flex;
@@ -1101,77 +1989,169 @@ watch(
   gap: 2px;
 }
 
-.todo-body strong {
-  font-size: 13.5px;
+.queue-body strong {
+  font-size: 13px;
   font-weight: 700;
   color: var(--ink);
 }
 
-.todo-body span {
-  font-size: 12px;
+.queue-body span {
+  font-size: 11.5px;
   color: var(--subtle);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.todo-num {
-  font-family: var(--font-display);
-  font-size: 22px;
-  font-weight: 900;
-  color: var(--ink);
+.queue-count {
+  min-width: 26px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12.5px;
+  font-weight: 800;
+  background: #1e293b;
+  color: #fff;
   font-variant-numeric: tabular-nums;
 }
 
-.todo-tile.has-alert .todo-num { color: #d97706; }
-.todo-tile.has-danger .todo-num { color: #dc2626; }
+.queue-row--amber.has-count .queue-count { background: #d97706; }
+.queue-row--indigo.has-count .queue-count { background: #4f46e5; }
+.queue-row--rose.has-count .queue-count,
+.queue-row--red.has-count .queue-count { background: #dc2626; }
 
-.todo-arrow {
-  color: #b4bdd0;
-  transition: transform 0.16s ease, color 0.16s ease;
+.queue-count.is-zero {
+  background: #eef1f6;
+  color: #94a3b8;
 }
 
-.todo-tile:hover .todo-arrow {
-  transform: translateX(3px);
+.queue-chevron {
+  color: #b6c0d2;
+  transition: transform 0.15s ease, color 0.15s ease;
+}
+
+.queue-row:hover .queue-chevron {
+  transform: translateX(2px);
   color: var(--ink);
 }
 
-/* ── 双栏分析区 ── */
-.dashboard-grid {
+.queue-shortcuts {
   display: grid;
-  grid-template-columns: 1.05fr 1fr;
-  gap: 16px;
-  align-items: start;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed #eaedf3;
 }
 
-.panel-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 18px;
-}
-
-.panel-head h2 {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 800;
-  color: var(--ink);
-}
-
-.panel-head p {
-  margin: 3px 0 0;
-  font-size: 12.5px;
-  color: var(--subtle);
-}
-
-.panel-tag {
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: #f1f4f9;
+.shortcut-btn {
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid #e5e9f2;
+  background: #fff;
   color: var(--muted);
+  font-family: inherit;
   font-size: 12px;
   font-weight: 700;
-  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: all 0.14s ease;
 }
 
+.shortcut-btn:hover {
+  border-color: var(--brand);
+  color: var(--brand);
+  background: #fff5f8;
+}
+
+/* ── 品类水平条形分布图 ── */
+.cat-bar-list {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.cat-bar-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 5px 7px;
+  margin: -5px -7px;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background-color 0.14s ease;
+}
+
+.cat-bar-row:hover {
+  background: #f8f9fc;
+}
+
+.cat-bar-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.cat-bar-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.cat-bar-name i {
+  width: 8px;
+  height: 8px;
+  border-radius: 3px;
+  flex: none;
+}
+
+.cat-bar-nums {
+  font-size: 11.5px;
+  color: var(--subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+.cat-bar-nums b {
+  color: var(--ink);
+  font-weight: 800;
+}
+
+.cat-bar-track {
+  position: relative;
+  height: 8px;
+  border-radius: 999px;
+  background: #eff2f7;
+  overflow: hidden;
+}
+
+.cat-bar-total,
+.cat-bar-active {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: 999px;
+}
+
+.cat-bar-total {
+  background: #dce3ee;
+}
+
+.cat-bar-active {
+  transition: width 0.3s ease;
+}
+
+/* ── 环形图与图例 ── */
 .panel-link {
   font-size: 12.5px;
   font-weight: 700;
@@ -1184,17 +2164,16 @@ watch(
   text-decoration: underline;
 }
 
-/* ── 环形图与图例 ── */
 .donut-layout {
   display: flex;
   align-items: center;
-  gap: 24px;
+  gap: 20px;
 }
 
 .donut-box {
   position: relative;
-  width: 168px;
-  height: 168px;
+  width: 156px;
+  height: 156px;
   flex: none;
 }
 
@@ -1211,11 +2190,14 @@ watch(
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  pointer-events: none;
+  text-align: center;
+  padding: 0 14px;
 }
 
 .donut-center strong {
   font-family: var(--font-display);
-  font-size: 28px;
+  font-size: 26px;
   font-weight: 900;
   line-height: 1.1;
   color: var(--ink);
@@ -1223,10 +2205,10 @@ watch(
 }
 
 .donut-center span {
-  font-size: 11.5px;
-  font-weight: 600;
+  font-size: 11px;
+  font-weight: 700;
   color: var(--subtle);
-  margin-top: 2px;
+  margin-top: 3px;
 }
 
 .status-legend {
@@ -1234,23 +2216,24 @@ watch(
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .legend-row {
   display: grid;
-  grid-template-columns: 10px 76px 1fr 28px 36px;
+  grid-template-columns: 9px 70px 1fr 24px 34px;
   align-items: center;
-  gap: 8px;
-  font-size: 13px;
+  gap: 7px;
+  font-size: 12.5px;
   padding: 4px 6px;
   border-radius: 8px;
   cursor: pointer;
   transition: background-color 0.14s ease;
 }
 
-.legend-row:hover {
-  background: #f4f6f9;
+.legend-row:hover,
+.legend-row.is-highlighted {
+  background: #f4f6fa;
 }
 
 .legend-dot {
@@ -1266,7 +2249,7 @@ watch(
 }
 
 .legend-track {
-  height: 7px;
+  height: 6px;
   border-radius: 999px;
   background: #eef1f6;
   overflow: hidden;
@@ -1286,17 +2269,24 @@ watch(
 }
 
 .legend-pct {
-  font-size: 11.5px;
+  font-size: 11px;
   color: var(--subtle);
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
 
-/* ── 最新订单列表 ── */
+/* ── 实时订单列表 ── */
+.orders-head-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
 .recent-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
 }
 
 .recent-row {
@@ -1307,17 +2297,17 @@ watch(
   border-radius: 12px;
   border: 1px solid transparent;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: all 0.14s ease;
 }
 
 .recent-row:hover {
   background: #f8f9fc;
-  border-color: var(--line);
+  border-color: #e8ecf4;
 }
 
 .recent-thumb {
-  width: 44px;
-  height: 44px;
+  width: 42px;
+  height: 42px;
   border-radius: 10px;
   object-fit: cover;
   background: #f3f5f8;
@@ -1377,6 +2367,17 @@ watch(
 .recent-amount span {
   font-size: 11.5px;
   color: var(--subtle);
+}
+
+.recent-chevron {
+  color: #cbd5e1;
+  flex: none;
+  transition: transform 0.14s ease, color 0.14s ease;
+}
+
+.recent-row:hover .recent-chevron {
+  transform: translateX(2px);
+  color: var(--ink);
 }
 
 /* ── 表格单元格增强 ── */
@@ -1869,22 +2870,29 @@ watch(
   color: #8892a6;
 }
 
-@media (max-width: 1180px) {
-  .kpi-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+@media (max-width: 1080px) {
+  .bento-kpi-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .dashboard-grid {
-    grid-template-columns: 1fr;
+  .bento-span-8,
+  .bento-span-7,
+  .bento-span-5,
+  .bento-span-4 {
+    grid-column: span 12;
   }
 }
 
 @media (max-width: 780px) {
-  .kpi-grid,
-  .todo-strip,
+  .bento-kpi-row,
+  .trend-summary-bar,
   .sheet-metrics,
   .sheet-info-grid,
   .dialog-two-col {
     grid-template-columns: 1fr;
+  }
+  .bento-card-head {
+    flex-direction: column;
+    align-items: stretch;
   }
   .donut-layout {
     flex-direction: column;

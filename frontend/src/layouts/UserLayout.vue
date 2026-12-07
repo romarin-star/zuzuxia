@@ -247,12 +247,12 @@ onMounted(async () => {
 
 const navCategories = computed(() => categories.value.slice(0, 6))
 
-/* 快捷场景：把关键词搜索变成可发现的入口 */
+/* 快捷场景：优先直达对应真实分类，确保能找到对应物品 */
 const scenes = [
-  { label: '旅行拍摄', keyword: '相机' },
-  { label: '户外露营', keyword: '帐篷' },
-  { label: '居家健身', keyword: '哑铃' },
-  { label: '周末观影', keyword: '投影仪' }
+  { label: '旅行拍摄', category: '摄影器材', keyword: '相机' },
+  { label: '户外露营', category: '户外露营', keyword: '露营' },
+  { label: '居家健身', category: '运动健身', keyword: '健身' },
+  { label: '周末观影', category: '影音设备', keyword: '投影' }
 ]
 
 /* ── 巨幕分类面板 ── */
@@ -295,11 +295,14 @@ const searchRoot = ref(null)
 const searchInput = ref(null)
 const activeIndex = ref(-1)
 
-/* 输入即联想：防抖 200ms 查接口，和参考站的实时联想一致 */
+/* 输入即联想：防抖 200ms 并行查物品与用户 */
 const suggestions = ref([])
+const userSuggestions = ref([])
 const searching = ref(false)
 let suggestTimer = null
 let suggestSeq = 0
+
+const totalSuggestCount = computed(() => userSuggestions.value.length + suggestions.value.length)
 
 const activeOptionId = computed(() =>
   activeIndex.value >= 0 ? `search-suggest-${activeIndex.value}` : undefined
@@ -313,18 +316,29 @@ watch(keyword, (value) => {
   const seq = ++suggestSeq
   if (!word) {
     suggestions.value = []
+    userSuggestions.value = []
     searching.value = false
     return
   }
   // 先清掉上一次的结果，避免「输入的是新词、列出来的是旧词」的错配
   suggestions.value = []
+  userSuggestions.value = []
   searching.value = true
   suggestTimer = setTimeout(async () => {
     try {
-      const data = await request.get('/items', { params: { keyword: word, size: 5 }, silent: true })
-      if (seq === suggestSeq) suggestions.value = data.list || []
+      const [itemData, userData] = await Promise.all([
+        request.get('/items', { params: { keyword: word, size: 5 }, silent: true }).catch(() => null),
+        request.get('/users/search', { params: { keyword: word, limit: 3 }, silent: true }).catch(() => [])
+      ])
+      if (seq === suggestSeq) {
+        suggestions.value = itemData?.list || []
+        userSuggestions.value = Array.isArray(userData) ? userData : []
+      }
     } catch {
-      if (seq === suggestSeq) suggestions.value = []
+      if (seq === suggestSeq) {
+        suggestions.value = []
+        userSuggestions.value = []
+      }
     } finally {
       if (seq === suggestSeq) searching.value = false
     }
@@ -362,7 +376,16 @@ function clearKeyword() {
 }
 
 function openSuggestion(index) {
-  const item = suggestions.value[index]
+  const uLen = userSuggestions.value.length
+  if (index < uLen) {
+    const u = userSuggestions.value[index]
+    if (!u) return
+    remember(keyword.value.trim())
+    closeSearch()
+    router.push('/credit/' + u.id)
+    return
+  }
+  const item = suggestions.value[index - uLen]
   if (!item) return
   remember(keyword.value.trim())
   closeSearch()
@@ -385,14 +408,14 @@ function onSearchKeydown(event) {
   if (event.key === 'ArrowDown') {
     event.preventDefault()
     searchOpen.value = true
-    if (!suggestions.value.length) return
-    activeIndex.value = (activeIndex.value + 1) % suggestions.value.length
+    if (!totalSuggestCount.value) return
+    activeIndex.value = (activeIndex.value + 1) % totalSuggestCount.value
     return
   }
   if (event.key === 'ArrowUp') {
     event.preventDefault()
-    if (!suggestions.value.length) return
-    activeIndex.value = activeIndex.value <= 0 ? suggestions.value.length - 1 : activeIndex.value - 1
+    if (!totalSuggestCount.value) return
+    activeIndex.value = activeIndex.value <= 0 ? totalSuggestCount.value - 1 : activeIndex.value - 1
     return
   }
   if (event.key === 'Enter' && activeIndex.value >= 0) {
@@ -415,9 +438,16 @@ function goCategory(id) {
   router.push({ path: '/items', query: { categoryId: id } })
 }
 
-function goScene(keywordValue) {
+function goScene(scene) {
   closeMega()
-  router.push({ path: '/items', query: { keyword: keywordValue } })
+  const cat = categories.value.find(
+    (c) => c.name === scene.category || (scene.category && String(c.name || '').includes(scene.category))
+  )
+  if (cat) {
+    router.push({ path: '/items', query: { categoryId: cat.id } })
+    return
+  }
+  router.push({ path: '/items', query: { keyword: scene.keyword } })
 }
 
 /* 路由变化时收起所有浮层 */
@@ -591,12 +621,12 @@ const footerColumns = computed(() => [
               type="search"
               class="search-input"
               role="combobox"
-              aria-label="搜索物品"
+              aria-label="搜索物品或用户"
               aria-autocomplete="list"
               aria-controls="header-search-panel"
               :aria-expanded="searchOpen"
               :aria-activedescendant="activeOptionId"
-              placeholder="搜一搜：相机、帐篷、投影仪…"
+              placeholder="搜一搜：相机、帐篷、投影仪或用户昵称…"
               autocomplete="off"
               @focus="openSearch"
               @click="openSearch"
@@ -623,19 +653,44 @@ const footerColumns = computed(() => [
               :role="keyword.trim() ? 'listbox' : 'region'"
               aria-label="搜索建议"
             >
-              <!-- 有输入：实时联想结果 -->
+              <!-- 有输入：实时联想结果（用户 + 物品） -->
               <template v-if="keyword.trim()">
-                <p class="search-group-title">{{ searching ? '正在找…' : '搜索结果' }}</p>
+                <template v-if="userSuggestions.length">
+                  <p class="search-group-title">相关用户</p>
+                  <ul class="suggest-list suggest-list--users">
+                    <li v-for="(u, uIndex) in userSuggestions" :key="'u-' + u.id" role="presentation">
+                      <router-link
+                        :id="`search-suggest-${uIndex}`"
+                        class="suggest-item"
+                        :class="{ 'is-active': activeIndex === uIndex }"
+                        role="option"
+                        :aria-selected="activeIndex === uIndex"
+                        :to="'/credit/' + u.id"
+                        @mouseenter="activeIndex = uIndex"
+                        @click="rememberKeyword"
+                      >
+                        <img class="suggest-avatar" :src="avatarUrl(u.avatar)" :alt="u.nickname || u.username" />
+                        <span class="suggest-copy">
+                          <strong>{{ u.nickname || u.username }}</strong>
+                          <span>信用分 {{ u.creditScore ?? 80 }} · {{ u.itemCount || 0 }} 件在租</span>
+                        </span>
+                        <span class="suggest-user-tag">TA 的主页</span>
+                      </router-link>
+                    </li>
+                  </ul>
+                </template>
+
+                <p class="search-group-title">{{ searching ? '正在找…' : '相关物品' }}</p>
                 <ul v-if="suggestions.length" class="suggest-list">
                   <li v-for="(item, index) in suggestions" :key="item.id" role="presentation">
                     <router-link
-                      :id="`search-suggest-${index}`"
+                      :id="`search-suggest-${userSuggestions.length + index}`"
                       class="suggest-item"
-                      :class="{ 'is-active': activeIndex === index }"
+                      :class="{ 'is-active': activeIndex === userSuggestions.length + index }"
                       role="option"
-                      :aria-selected="activeIndex === index"
+                      :aria-selected="activeIndex === userSuggestions.length + index"
                       :to="'/items/' + item.id"
-                      @mouseenter="activeIndex = index"
+                      @mouseenter="activeIndex = userSuggestions.length + index"
                       @click="rememberKeyword"
                     >
                       <img :src="itemArt(item)" :alt="item.title" />
@@ -647,8 +702,11 @@ const footerColumns = computed(() => [
                     </router-link>
                   </li>
                 </ul>
+                <p v-else-if="!searching && !userSuggestions.length" class="suggest-empty">
+                  没找到与「{{ keyword.trim() }}」相关的物品或用户，换个词试试，或者看看全部物品。
+                </p>
                 <p v-else-if="!searching" class="suggest-empty">
-                  没找到「{{ keyword.trim() }}」，换个词试试，或者看看全部物品。
+                  暂无匹配物品，可点击上方用户查看 TA 的主页。
                 </p>
                 <div class="suggest-foot">
                   <button type="button" class="chip" @mousedown.prevent="submitSearch()">
@@ -805,7 +863,7 @@ const footerColumns = computed(() => [
             @focus="openMega"
             @click="megaOpen ? closeMega() : openMega()"
           >
-            全部分类
+            热门分类
             <el-icon :size="12"><ArrowDown /></el-icon>
           </button>
 
@@ -819,7 +877,7 @@ const footerColumns = computed(() => [
           <span class="catnav-spacer" />
 
           <router-link class="catnav-link catnav-link--accent" to="/popular">大家都在看</router-link>
-          <router-link class="catnav-link catnav-link--accent" to="/items?sort=latest">最新上架</router-link>
+          <router-link class="catnav-link catnav-link--accent" to="/items?scope=latest&sort=latest">最新上架</router-link>
         </div>
       </nav>
 
@@ -845,8 +903,8 @@ const footerColumns = computed(() => [
             <div class="mega-side">
               <p class="mega-title">按用途找</p>
               <ul class="mega-list">
-                <li v-for="scene in scenes" :key="scene.keyword">
-                  <button type="button" class="mega-item" @click="goScene(scene.keyword)">
+                <li v-for="scene in scenes" :key="scene.label">
+                  <button type="button" class="mega-item" @click="goScene(scene)">
                     {{ scene.label }}
                     <el-icon :size="12" class="mega-arrow"><ArrowRight /></el-icon>
                   </button>
@@ -1273,6 +1331,28 @@ const footerColumns = computed(() => [
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.suggest-list--users {
+  margin-bottom: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.suggest-avatar {
+  border-radius: 50% !important;
+  object-fit: cover !important;
+  padding: 0 !important;
+}
+
+.suggest-user-tag {
+  flex: none;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: 11px;
+  font-weight: 700;
 }
 
 .suggest-price {

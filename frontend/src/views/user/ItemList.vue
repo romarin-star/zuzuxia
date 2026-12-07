@@ -3,9 +3,9 @@ import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import request from '@/api/request'
 import { listCategories } from '@/api/category'
-import { toggleShelf, updateRentalMode } from '@/api/item'
+import { toggleShelf, updateRentalMode, resubmitItem } from '@/api/item'
 import { ElMessageBox, ElMessage } from 'element-plus'
-import { ITEM_STATUS_META, RENTAL_MODE, RENTAL_MODE_META } from '@/utils/constants'
+import { ITEM_STATUS_META, RENTAL_MODE, RENTAL_MODE_META, avatarUrl, creditLevel } from '@/utils/constants'
 import { catalogQuery } from '@/utils/catalog'
 import ItemCard from '@/components/ItemCard.vue'
 import ItemSkeleton from '@/components/ItemSkeleton.vue'
@@ -21,6 +21,7 @@ const router = useRouter()
 
 const rows = ref([])
 const latest = ref([])
+const matchedUsers = ref([])
 const categories = ref([])
 const total = ref(0)
 const currentCity = ref('')
@@ -41,30 +42,29 @@ const appliedOwnerName = computed(() => {
 })
 
 /**
- * /items 一个路由三种视图：
- *   catalog  —— 目录页：搜索 + 分类卡 + 最新 8 件
- *   category —— 分类页：分类头部 + 相关分类 + 热门轨道 + 网格
- *   list     —— 完整列表：关键词/排序/翻页/scope=all
+ * /items 视图划分：
+ *   latest   —— 最新上架（scope=latest，按最新发布排序的完整分页列表）
+ *   category —— 分类页（categoryId 有值）
+ *   list     —— 全部物品 / 搜索结果（/items 默认直接展示全部物品完整分页列表，不再误落到仅 8 件的最新上架预览）
  * 个人页（mine / favorites）保持原样，不受这里影响。
  */
-const isCatalog = computed(() =>
+const isLatestView = computed(() =>
   mode.value === 'all' &&
+  applied.value.scope === 'latest' &&
   !applied.value.categoryId &&
   !applied.value.keyword &&
-  !appliedOwnerId.value &&
-  applied.value.sort === 'latest' &&
-  applied.value.page === 1 &&
-  applied.value.scope !== 'all'
+  !appliedOwnerId.value
 )
 const view = computed(() => {
   if (mode.value !== 'all') return mode.value
   if (applied.value.categoryId) return 'category'
-  return isCatalog.value ? 'catalog' : 'list'
+  return isLatestView.value ? 'latest' : 'list'
 })
 
 const title = computed(() => ({ mine: '我发布的闲置', favorites: '我的收藏', all: '全部物品' })[mode.value])
 const heading = computed(() => {
   if (view.value === 'category') return categoryName(appliedCategory.value)
+  if (view.value === 'latest') return '最新上架'
   if (appliedOwnerId.value) return appliedOwnerName.value ? `${appliedOwnerName.value} 的在租物品` : '出租人的物品'
   if (applied.value.keyword) return '搜索结果'
   return title.value
@@ -74,7 +74,7 @@ const catOpen = ref(false)
 const catPickerEl = ref(null)
 
 const sortLabels = { latest: '最新发布', hot: '热度优先', priceAsc: '价格从低到高', priceDesc: '价格从高到低', recommend: '推荐优先' }
-const gridItems = computed(() => (view.value === 'catalog' ? latest.value : rows.value))
+const gridItems = computed(() => rows.value)
 const categoryName = (id) => categories.value.find((c) => c.id === Number(id))?.name || '全部分类'
 
 let requestId = 0
@@ -94,7 +94,7 @@ function mineStatusHint(item) {
   if (item.status === 'ON_SHELF') return '审核已通过，正在全部物品页展示'
   if (item.status === 'REJECTED_APPROVAL') return item.auditReason ? `驳回原因：${item.auditReason}` : '审核未通过，请修改后重新提交'
   if (item.status === 'OFF_SHELF') return '已下架，可随时重新上架'
-  if (item.status === 'DELISTED') return '已被管理员违规下架'
+  if (item.status === 'DELISTED') return '已被管理员违规下架，整改后可重新发起审核'
   return ''
 }
 
@@ -113,23 +113,22 @@ async function load() {
   const id = ++requestId
   busy.value = true
   error.value = ''
+  const kw = mode.value === 'all' ? String(query.keyword || '').trim() : ''
   try {
-    if (view.value === 'catalog') {
-      // 目录页只取 8 件最新；total 复用同一次响应，供“查看全部 N 件”
-      const data = await request.get('/items', { params: { sort: 'latest', size: 8, page: 1 } })
-      if (id !== requestId) return
-      latest.value = data.list || []
-      total.value = data.total || 0
-      currentCity.value = data.city || ''
-      return
-    }
-
     const params = { ...query }
+    if (view.value === 'latest') params.sort = 'latest'
     if (mode.value === 'mine' && mineStatus.value) params.status = mineStatus.value
     if (appliedOwnerId.value) params.ownerId = appliedOwnerId.value
-    const data = await request.get(endpoint(), { params })
+    const [data, usersRes] = await Promise.all([
+      request.get(endpoint(), { params }),
+      kw
+        ? request.get('/users/search', { params: { keyword: kw, limit: 8 }, silent: true }).catch(() => [])
+        : Promise.resolve([])
+    ])
     if (id !== requestId) return
     rows.value = data.list || []
+    latest.value = view.value === 'latest' ? rows.value : []
+    matchedUsers.value = Array.isArray(usersRes) ? usersRes : []
     total.value = data.total || 0
     currentCity.value = data.city || ''
   } catch (e) {
@@ -137,6 +136,7 @@ async function load() {
       error.value = e.message
       rows.value = []
       latest.value = []
+      matchedUsers.value = []
     }
   } finally {
     if (id === requestId) busy.value = false
@@ -178,7 +178,7 @@ function pickCategory(id) {
 }
 
 function viewAll() {
-  router.push({ path: '/items', query: { scope: 'all', sort: 'latest' } })
+  router.push({ path: '/items' })
 }
 
 function selectCategory(categoryId) {
@@ -254,6 +254,20 @@ async function change(item) {
   } catch {}
 }
 
+async function resubmit(item) {
+  try {
+    await ElMessageBox.confirm(`确认将「${item.title}」重新发起上架审核？提交后管理员将重新核验上架。`, '重新发起审核', {
+      type: 'warning',
+      confirmButtonText: '确认提交审核',
+      cancelButtonText: '取消'
+    })
+    await resubmitItem(item.id)
+    ElMessage.success('已重新发起审核，管理员审核通过后将自动上架')
+    window.dispatchEvent(new CustomEvent('zuzuxia:notifications-updated'))
+    await load()
+  } catch {}
+}
+
 function refreshOnAddressChange() {
   if (mode.value === 'all') load()
 }
@@ -315,10 +329,10 @@ listCategories().then((v) => (categories.value = v)).catch(() => {})
         class="catalog-search"
         v-model="query.keyword"
         :categories="categories"
-        placeholder="输入物品名称或关键词"
-        button-label="搜索物品"
-        aria-label="搜索物品名称"
-        @search="word=>{query.keyword=word;search()}"
+        placeholder="输入物品名称、关键词或用户昵称"
+        button-label="搜索"
+        aria-label="搜索物品或用户"
+        @search="word=>{query.keyword=word;query.scope='';search()}"
         @category="selectCategory"
       />
 
@@ -389,19 +403,49 @@ listCategories().then((v) => (categories.value = v)).catch(() => {})
   </section>
 
   <!-- 已选条件（分类页不再重复显示分类本身，H1 就是分类名） -->
-  <div v-if="view !== 'catalog' && (applied.keyword || (applied.categoryId && view!=='category') || appliedOwnerId || applied.sort!=='latest')" class="active-filters">
+  <div v-if="applied.keyword || (applied.categoryId && view!=='category') || appliedOwnerId || (applied.sort!=='latest' && view!=='latest') || view==='latest'" class="active-filters">
     <span>已选条件</span>
+    <el-tag v-if="view==='latest'" closable @close="viewAll">视图：最新上架</el-tag>
     <el-tag v-if="appliedOwnerId" closable @close="removeOwnerFilter">出租人：{{ appliedOwnerName || ('#' + appliedOwnerId) }}</el-tag>
     <el-tag v-if="applied.keyword" closable @close="removeFilter('keyword')">关键词：{{ applied.keyword }}</el-tag>
     <el-tag v-if="applied.categoryId && view!=='category'" closable @close="removeFilter('categoryId')">{{ categoryName(applied.categoryId) }}</el-tag>
     <el-tag v-if="applied.sort!=='latest'" closable @close="removeFilter('sort')">{{ sortLabels[applied.sort] }}</el-tag>
   </div>
 
-  <!-- 分类页：相关分类横排 -->
-  <!-- 结果条（目录页不显示） -->
-  <div v-if="view !== 'catalog'" class="catalog-bar">
-    <p aria-live="polite">{{ busy?'正在查找物品…':error?'加载失败':'找到 '+total+' 件物品' }}</p>
-    <div class="catalog-sort">
+  <!-- 搜索匹配到的用户（搜物品同时也支持检索用户） -->
+  <section v-if="mode === 'all' && applied.keyword && matchedUsers.length" class="matched-users" aria-label="匹配的用户">
+    <div class="matched-users-head">
+      <h2>相关用户</h2>
+      <span>找到 {{ matchedUsers.length }} 位用户</span>
+    </div>
+    <div class="matched-users-grid">
+      <router-link
+        v-for="u in matchedUsers"
+        :key="u.id"
+        :to="'/credit/' + u.id"
+        class="matched-user-card"
+      >
+        <el-avatar :size="44" :src="avatarUrl(u.avatar)" class="matched-user-avatar" />
+        <div class="matched-user-copy">
+          <div class="matched-user-name-row">
+            <strong>{{ u.nickname || u.username }}</strong>
+            <el-tag v-if="u.realnameStatus === 'APPROVED'" size="small" type="success" effect="plain" round>已实名</el-tag>
+          </div>
+          <span class="matched-user-meta">
+            信用分 {{ u.creditScore ?? 80 }}（{{ creditLevel(u.creditScore ?? 80).label }}） · {{ u.itemCount || 0 }} 件在租
+          </span>
+        </div>
+        <span class="matched-user-cta">TA 的主页</span>
+      </router-link>
+    </div>
+  </section>
+
+  <!-- 结果条 -->
+  <div class="catalog-bar">
+    <p aria-live="polite">
+      {{ busy ? '正在查找物品…' : error ? '加载失败' : (view === 'latest' ? '最新上架共 ' + total + ' 件物品' : '共 ' + total + ' 件物品') }}
+    </p>
+    <div v-if="view !== 'latest'" class="catalog-sort">
       <span>排序</span>
       <el-select popper-class="rental-popover" v-model="query.sort" aria-label="物品排序" @change="search()">
         <el-option label="最新发布" value="latest"/>
@@ -411,33 +455,15 @@ listCategories().then((v) => (categories.value = v)).catch(() => {})
         <el-option label="推荐优先" value="recommend"/>
       </el-select>
     </div>
+    <button v-else type="button" class="latest-more" @click="viewAll">查看全部物品 →</button>
   </div>
 
   <!-- Error state -->
   <el-alert v-if="error" :title="error" type="error" show-icon :closable="false"/>
   <el-button v-if="error" @click="load" style="margin-top:8px">重新加载</el-button>
 
-  <!-- 目录页：最新上架 -->
-  <section v-if="view === 'catalog'" class="latest-block">
-    <header class="latest-head">
-      <h2>最新上架</h2>
-      <button type="button" class="latest-more" @click="viewAll">查看全部 {{ total }} 件 →</button>
-    </header>
-    <ItemSkeleton v-if="busy" :count="8"/>
-    <div v-else-if="latest.length" class="item-grid" :aria-busy="busy">
-      <ItemCard v-for="item in latest" :key="item.id" :item="item"/>
-    </div>
-    <el-empty
-      v-else-if="!error"
-      :description="currentCity ? `当前城市（${currentCity}）暂无在租物品` : '暂无在租物品'"
-    >
-      <el-button type="primary" @click="router.push('/publish')">发布闲置</el-button>
-      <el-button @click="router.push('/address')">管理默认地址</el-button>
-    </el-empty>
-  </section>
-
-  <!-- 列表 / 分类：商品网格 -->
-  <template v-if="view !== 'catalog'">
+  <!-- 列表 / 分类 / 最新上架：商品网格 -->
+  <template v-if="true">
     <ItemSkeleton v-if="busy" :count="12"/>
     <div v-else class="item-grid catalog-grid" :aria-busy="busy">
       <ItemCard
@@ -453,20 +479,26 @@ listCategories().then((v) => (categories.value = v)).catch(() => {})
               <el-tag size="small" effect="light" :type="ITEM_STATUS_META[item.status]?.type || 'info'">
                 {{ ITEM_STATUS_META[item.status]?.label || item.status }}
               </el-tag>
-              <span v-if="item.status !== 'REJECTED_APPROVAL'" class="mine-audit-hint">{{ mineStatusHint(item) }}</span>
+              <span v-if="item.status !== 'REJECTED_APPROVAL' && item.status !== 'DELISTED'" class="mine-audit-hint">{{ mineStatusHint(item) }}</span>
             </div>
-            <p v-if="item.status === 'REJECTED_APPROVAL'" class="mine-audit-reason">
+            <p v-if="item.status === 'REJECTED_APPROVAL' || item.status === 'DELISTED'" class="mine-audit-reason">
               {{ mineStatusHint(item) }}
             </p>
             <div class="mine-audit-actions">
               <el-button
-                v-if="item.status === 'REJECTED_APPROVAL'"
+                v-if="item.status === 'REJECTED_APPROVAL' || item.status === 'DELISTED'"
                 link
                 type="primary"
                 @click.stop="router.push('/publish?id=' + item.id)"
               >修改重提</el-button>
               <el-button
-                v-else
+                v-if="item.status === 'DELISTED'"
+                link
+                type="danger"
+                @click.stop="resubmit(item)"
+              >重新发起审核</el-button>
+              <el-button
+                v-else-if="item.status !== 'REJECTED_APPROVAL'"
                 link
                 type="primary"
                 @click.stop="router.push('/publish?id=' + item.id)"
@@ -493,7 +525,7 @@ listCategories().then((v) => (categories.value = v)).catch(() => {})
       v-if="!busy&&!error&&!gridItems.length"
       :description="view==='category'
         ? (currentCity ? `${currentCity}该分类下暂无在租物品` : '这个分类还没有在租的物品')
-        : (currentCity && !applied.keyword && !applied.categoryId ? `当前城市（${currentCity}）暂无在租物品` : '没有找到匹配物品，试试其他分类或关键词')"
+        : (applied.keyword && matchedUsers.length ? '没有找到匹配的物品，上方已列出匹配的用户' : (currentCity && !applied.keyword && !applied.categoryId ? `当前城市（${currentCity}）暂无在租物品` : '没有找到匹配物品，试试其他分类或关键词'))"
     >
       <el-button v-if="view==='category'" @click="router.push('/items')">回全部物品</el-button>
       <el-button v-else @click="reset">清除筛选</el-button>
@@ -547,6 +579,21 @@ listCategories().then((v) => (categories.value = v)).catch(() => {})
 .category-options button{background:transparent;border:0;border-radius:999px;padding:8px 16px;color:var(--grover-muted,#545454);cursor:pointer;font:inherit;font-size:13px;transition:background .15s,color .15s}
 .category-options button:hover{background:var(--grover-surface,#f5f5f5)}
 .category-options button.selected{background:var(--grover-pink-soft,#fff0f4);color:var(--grover-pink,#fe1251);font-weight:600}
+
+/* ── 搜索结果：匹配用户区 ── */
+.matched-users{margin-top:24px;padding:18px 20px;border:1.5px solid var(--line,#f1f1f1);border-radius:16px;background:#fff}
+.matched-users-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:14px}
+.matched-users-head h2{margin:0;font-family:var(--font-display);font-size:17px;font-weight:800;color:var(--ink-strong,#1d1d1d)}
+.matched-users-head span{font-size:12px;color:var(--grover-subtle,#8a8a8a)}
+.matched-users-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+.matched-user-card{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid var(--grover-border-light,#efefef);border-radius:12px;background:var(--grover-surface,#fafafa);color:inherit;text-decoration:none;transition:border-color .15s,background-color .15s,transform .15s}
+.matched-user-card:hover{border-color:var(--brand-line,#ffd3de);background:#fff;transform:translateY(-1px)}
+.matched-user-avatar{flex:none;border:1px solid var(--line,#ececec)}
+.matched-user-copy{min-width:0;flex:1;display:flex;flex-direction:column;gap:4px}
+.matched-user-name-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.matched-user-name-row strong{font-size:14px;color:var(--ink-strong,#1d1d1d);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.matched-user-meta{font-size:12px;color:var(--grover-muted,#545454);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.matched-user-cta{flex:none;padding:4px 10px;border-radius:999px;background:var(--brand-soft,#fff0f4);color:var(--brand,#fe1251);font-size:11.5px;font-weight:700}
 
 /* ── 结果条 ── */
 .catalog-bar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:24px 0 0;color:var(--grover-muted,#545454);font-size:13px}

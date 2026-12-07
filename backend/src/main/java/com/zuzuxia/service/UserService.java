@@ -124,6 +124,13 @@ public class UserService {
         require(!"PENDING".equals(u.get("realnameStatus")),AUDIT_PENDING);
         db.update("update user set real_name=?,id_card=?,realname_status='PENDING',realname_reason=null where id=?",name,card,uid);
         notify.push(uid,"REALNAME_AUDIT","实名认证已提交","资料已提交，管理员通常会在 24 小时内完成审核","USER",uid);
+        var admins = db.rows("select id from user where role='ADMIN' and status='NORMAL' and id<>?", uid);
+        if (admins != null) {
+            for (var adminRow : admins) {
+                long adminId = id(adminRow.get("id"));
+                notify.push(adminId, "REALNAME_AUDIT", "新的实名认证申请", "用户「" + name + "」提交了实名认证申请，请前往审核中心核验", "USER", uid);
+            }
+        }
         return realname();
     }
 
@@ -134,4 +141,21 @@ public class UserService {
     }
 
     public Map<String,Object> credit(long id){var u=db.one("select id,nickname,avatar,credit_score from user where id=?",id);require(u!=null,NOT_FOUND);u.put("completedOrders",db.count("select count(*) from orders where (owner_id=? or renter_id=?) and status='FINISHED'",id,id));u.putAll(db.one("select count(*) review_count,coalesce(avg(score),0) average_score from review where reviewee_id=?",id));return u;}
+
+    /** 按昵称或用户名检索正常用户（公开安全字段，供全站搜索与联想使用） */
+    public java.util.List<Map<String,Object>> search(String keyword, int limit){
+        String kw = keyword == null ? "" : keyword.trim();
+        if(kw.isEmpty()) return java.util.List.of();
+        int safeLimit = Math.min(Math.max(limit, 1), 20);
+        String like = "%" + kw + "%";
+        return db.rows("""
+                select u.id, u.username, u.nickname, u.avatar, u.credit_score, u.realname_status,
+                       (select count(*) from item i where i.owner_id=u.id and i.status='ON_SHELF') item_count
+                  from user u
+                 where u.status='NORMAL'
+                   and (u.nickname like ? or u.username like ?)
+                 order by (case when u.nickname = ? or u.username = ? then 0 else 1 end), item_count desc, u.credit_score desc, u.id asc
+                 limit ?
+                """, like, like, kw, kw, safeLimit);
+    }
 }

@@ -7,6 +7,8 @@ const props = defineProps({
   payload: { type: Object, required: true },
   context: { type: Object, default: null },
   paidOrders: { type: Object, default: null },
+  isMine: { type: Boolean, default: false },
+  currentUserId: { type: [Number, String], default: null },
 })
 
 const emit = defineEmits(['action'])
@@ -112,18 +114,30 @@ const periodParts = computed(() => {
 })
 
 const rentSub = computed(() => {
+  if (isClosed.value) return '已取消'
   if (isPaid.value) return '已支付'
   return statusTone.value === 'is-pending' ? '待支付' : '租金合计'
 })
 const depositSub = computed(() => {
+  if (isClosed.value) return '已解冻退回'
   if (isPaid.value) return '验收后原退'
   return statusTone.value === 'is-pending' ? '已冻结' : '验收后原退'
+})
+
+/** 只有消息接收方（租用方）在待支付状态下才展示「去支付」按钮，出租方（自动消息发起方）不显示支付按钮 */
+const canShowPay = computed(() => {
+  if (isPaid.value || isClosed.value) return false
+  if (props.isMine) return false
+  if (props.payload.renterId != null && props.currentUserId != null) {
+    return Number(props.currentUserId) === Number(props.payload.renterId)
+  }
+  return true
 })
 
 /** 保持与电子租赁合同一致的按钮节奏：次按钮在左（线框），主按钮在右（品牌粉实心） */
 const orderedActions = computed(() => {
   const raw = Array.isArray(props.payload.actions) ? props.payload.actions : []
-  const list = isPaid.value || isClosed.value
+  const list = !canShowPay.value
     ? raw.filter((a) => a?.key !== 'pay' && !/去支付/.test(String(a?.label || '')))
     : raw
   if (list.length <= 1) return list.map((a) => ({ ...a, isPrimary: true }))

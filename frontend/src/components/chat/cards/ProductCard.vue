@@ -20,6 +20,8 @@ const coverSrc = computed(() => {
   return thumbFailed.value ? itemFallbackArt(stub) : itemArt(stub) || itemFallbackArt(stub)
 })
 
+const isSvgArt = computed(() => String(coverSrc.value || '').startsWith('data:image/svg+xml'))
+
 const tags = computed(() => {
   const p = props.payload
   const list = Array.isArray(p.tags) ? [...p.tags] : []
@@ -38,7 +40,7 @@ const tags = computed(() => {
     @keydown.space.prevent="emit('click')"
   >
     <div v-if="coverSrc" class="card-cover">
-      <img :src="coverSrc" :alt="payload.title || '租赁物品'" @error="thumbFailed = true" />
+      <img :src="coverSrc" :alt="payload.title || '租赁物品'" :class="{ 'is-art': isSvgArt }" @error="thumbFailed = true" />
     </div>
     <div class="card-body">
       <div class="card-title">{{ payload.title || '租赁物品' }}</div>

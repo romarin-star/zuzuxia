@@ -262,18 +262,51 @@ public class ItemService {
             }
         } else {
             String state=db.one("select status from item where id=?",itemId).get("status").toString();
-            // 被驳回的物品修改后自动重新送审
-            if("REJECTED_APPROVAL".equals(state)){
+            // 被驳回或被违规下架的物品修改后自动重新送审
+            if("REJECTED_APPROVAL".equals(state) || "DELISTED".equals(state)){
                 String nextStatus=auditEnabled?"PENDING_REVIEW":"ON_SHELF";
                 String title=String.valueOf(b.getOrDefault("title","物品"));
                 db.update("update item set status=?, audit_reason=null where id=?",nextStatus,itemId);
                 if(auditEnabled){
-                    notify.push(owner,"ITEM_AUDIT","物品已重新提交审核","「"+title+"」修改后已重新提交上架审核","ITEM",itemId);
+                    notify.push(owner,"ITEM_AUDIT","物品已重新提交审核","「"+title+"」修改后已重新提交上架审核，请等待管理员核验","ITEM",itemId);
+                    notifyAdminsPendingReview(itemId, owner, title);
                     publishItemAuditEvent(itemId,owner,title,nextStatus,null,null,"物品已重新提交审核",true);
                 }
             }
         }
         return get(itemId);
+    }
+
+    /** 违规下架或审核驳回后，出租人重新发起上架审核 */
+    @Transactional public Map<String,Object> resubmit(long id){
+        long owner=UserContext.requireUserId();users.requireRealname(owner);credit.requireUsable(owner);
+        var it=own(id);
+        db.one("select id from item where id=? for update",id);
+        require(db.count("select count(*) from orders where item_id=? and status in "+ACTIVE_ORDER_STATUSES,id)==0,ITEM_HAS_ACTIVE_ORDER);
+        String state=String.valueOf(it.get("status"));
+        require("DELISTED".equals(state)||"REJECTED_APPROVAL".equals(state),ORDER_STATUS_INVALID);
+        String nextStatus=auditEnabled?"PENDING_REVIEW":"ON_SHELF";
+        String title=String.valueOf(it.getOrDefault("title","物品"));
+        db.update("update item set status=?, audit_reason=null where id=?",nextStatus,id);
+        if(auditEnabled){
+            notify.push(owner,"ITEM_AUDIT","物品已重新提交审核","「"+title+"」已重新发起上架审核，请等待管理员核验","ITEM",id);
+            notifyAdminsPendingReview(id, owner, title);
+            publishItemAuditEvent(id,owner,title,nextStatus,null,null,"物品已重新提交审核",true);
+        }
+        return get(id);
+    }
+
+    private void notifyAdminsPendingReview(long itemId, long ownerId, String title) {
+        try {
+            List<Map<String, Object>> admins = db.rows("select id from user where role='ADMIN' and status='NORMAL'");
+            if (admins == null) return;
+            for (Map<String, Object> row : admins) {
+                if (row.get("id") instanceof Number n && n.longValue() != ownerId) {
+                    notify.push(n.longValue(), "ITEM_AUDIT", "新的物品上架申请待审核",
+                            "「" + title + "」已重新提交上架审核，请前往审核中心核验处理", "ITEM", itemId);
+                }
+            }
+        } catch (RuntimeException ignored) {}
     }
 
     private static Object coord(Object value, double min, double max) {

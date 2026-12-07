@@ -109,7 +109,8 @@ class CourseDemoTest {
     }
 
     String register(String name) throws Exception {
-        long uid = call("POST", "/api/auth/register", null, Map.of("username", name, "password", "123456", "nickname", name), 200).path("id").asLong();
+        String phone = "138" + String.format("%08d", Math.abs((name + System.nanoTime()).hashCode()) % 100_000_000);
+        long uid = call("POST", "/api/auth/register", null, Map.of("username", name, "password", "123456", "nickname", name, "phone", phone), 200).path("id").asLong();
         createdUserIds.add(uid);
         return call("POST", "/api/auth/login", null, Map.of("username", name, "password", "123456"), 200).path("token").asText();
     }

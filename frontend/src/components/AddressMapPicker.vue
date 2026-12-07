@@ -9,10 +9,19 @@
  */
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
+import request from '@/api/request'
 import { loadTMap, needsKey } from '@/utils/tmap'
-import { currentGcjPosition, gcj02ToWgs84, wgs84ToGcj02 } from '@/utils/geo'
+import {
+  buildGeocodeCandidates,
+  gcj02ToWgs84,
+  locateCurrentPosition,
+  mergeRegionAndAddress,
+  wgs84ToGcj02
+} from '@/utils/geo'
 
 const DEFAULT_CENTER = { lat: 27.8862, lng: 102.2641 }
+const TMAP_SVC_TIMEOUT = 4000
+const NOMINATIM_TIMEOUT = 4500
 
 const props = defineProps({
   latitude: { type: [Number, String], default: null },
@@ -120,14 +129,47 @@ function parseNominatimPlace(data) {
   return { region, address: detail, location: String(landmark || '').slice(0, 100), postalCode }
 }
 
+function withTimeout(promise, ms = TMAP_SVC_TIMEOUT) {
+  let timer = null
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        const err = new Error('TIMEOUT')
+        err.code = 'TIMEOUT'
+        reject(err)
+      }, ms)
+    })
+  ]).finally(() => {
+    if (timer) clearTimeout(timer)
+  })
+}
+
+async function fetchJsonWithTimeout(url, ms = NOMINATIM_TIMEOUT) {
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), ms) : null
+  try {
+    const resp = await fetch(url, { signal: ctrl?.signal })
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
+    return await resp.json()
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      const e = new Error('TIMEOUT')
+      e.code = 'TIMEOUT'
+      throw e
+    }
+    throw err
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
 async function nominatimReverse(gcjLat, gcjLng) {
   const wgs = gcj02ToWgs84(gcjLat, gcjLng)
   const url =
     `https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&accept-language=zh-CN` +
     `&lat=${encodeURIComponent(wgs.latitude.toFixed(6))}&lon=${encodeURIComponent(wgs.longitude.toFixed(6))}`
-  const resp = await fetch(url)
-  if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
-  const data = await resp.json()
+  const data = await fetchJsonWithTimeout(url)
   return parseNominatimPlace(data)
 }
 
@@ -135,9 +177,7 @@ async function nominatimSearch(q) {
   const url =
     `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&accept-language=zh-CN&countrycodes=cn&limit=8` +
     `&q=${encodeURIComponent(q)}`
-  const resp = await fetch(url)
-  if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
-  const list = await resp.json()
+  const list = await fetchJsonWithTimeout(url)
   if (!Array.isArray(list)) return []
   return list
     .filter((it) => it?.lat != null && it?.lon != null)
@@ -159,7 +199,45 @@ async function nominatimSearch(q) {
     })
 }
 
-async function pickCoordinate(lat, lng, { pan = false, zoom = null } = {}) {
+async function backendLandmarkFallback(q) {
+  try {
+    const res = await request.post('/geo/parse', { text: q }, { silent: true, timeout: 3000 })
+    if (res?.latitude != null && res?.longitude != null) {
+      return {
+        lat: Number(res.latitude),
+        lng: Number(res.longitude),
+        title: String(res.location || res.address || q),
+        region: ''
+      }
+    }
+  } catch {
+    /* 本地地标库未命中时忽略 */
+  }
+  return null
+}
+
+async function backendReverseGeocode(gcjLat, gcjLng) {
+  try {
+    const res = await request.get('/geo/reverse', {
+      params: { lat: gcjLat, lng: gcjLng },
+      silent: true,
+      timeout: 4000
+    })
+    if (res && (res.region || res.address)) {
+      return {
+        region: String(res.region || '').trim(),
+        address: String(res.address || '').trim(),
+        location: String(res.location || res.address || res.region || '').slice(0, 100),
+        postalCode: String(res.postalCode || '').trim()
+      }
+    }
+  } catch {
+    /* 后端逆地理编码失败时继续尝试其他兜底 */
+  }
+  return null
+}
+
+async function pickCoordinate(lat, lng, { pan = false, zoom = null, fallbackRegion = '', fallbackAddress = '' } = {}) {
   setMarker(lat, lng, pan, zoom)
   const seq = ++geocodeSeq
   resolving.value = true
@@ -167,9 +245,11 @@ async function pickCoordinate(lat, lng, { pan = false, zoom = null } = {}) {
     let parsed = null
     if (geocoder && !tmapWebServiceBlocked) {
       try {
-        const res = await geocoder.getAddress({
-          location: new window.TMap.LatLng(pickedLat.value, pickedLng.value)
-        })
+        const res = await withTimeout(
+          geocoder.getAddress({
+            location: new window.TMap.LatLng(pickedLat.value, pickedLng.value)
+          })
+        )
         if (seq !== geocodeSeq) return
         const result = res?.result || {}
         const comp = result.address_component || {}
@@ -197,28 +277,65 @@ async function pickCoordinate(lat, lng, { pan = false, zoom = null } = {}) {
     }
 
     if (!parsed) {
-      parsed = await nominatimReverse(pickedLat.value, pickedLng.value)
+      parsed = await backendReverseGeocode(pickedLat.value, pickedLng.value)
       if (seq !== geocodeSeq) return
     }
 
-    pickedPreview.value = [parsed.region, parsed.address].filter(Boolean).join(' ')
-    emit('pick', {
-      region: parsed.region,
-      address: parsed.address,
-      location: parsed.location,
-      postalCode: parsed.postalCode,
-      latitude: pickedLat.value,
-      longitude: pickedLng.value
-    })
-  } catch {
-    if (seq !== geocodeSeq) return
+    if (!parsed) {
+      try {
+        parsed = await nominatimReverse(pickedLat.value, pickedLng.value)
+        if (seq !== geocodeSeq) return
+      } catch {
+        parsed = null
+      }
+    }
+
+    if (!parsed && (fallbackRegion || fallbackAddress)) {
+      parsed = {
+        region: fallbackRegion,
+        address: fallbackAddress || fallbackRegion,
+        location: (fallbackAddress || fallbackRegion).slice(0, 100),
+        postalCode: ''
+      }
+    }
+
+    if (parsed) {
+      const finalRegion = parsed.region || fallbackRegion
+      const finalAddress = parsed.address || fallbackAddress || finalRegion
+      const finalLocation = (parsed.location || finalAddress || finalRegion).slice(0, 100)
+      pickedPreview.value = [finalRegion, finalAddress].filter(Boolean).join(' ')
+      emit('pick', {
+        region: finalRegion,
+        address: finalAddress,
+        location: finalLocation,
+        postalCode: parsed.postalCode || '',
+        latitude: pickedLat.value,
+        longitude: pickedLng.value
+      })
+      return true
+    }
+
     pickedPreview.value = '已在地图上标记位置'
     emit('pick', {
       latitude: pickedLat.value,
       longitude: pickedLng.value
     })
+    return false
   } finally {
     if (seq === geocodeSeq) resolving.value = false
+  }
+}
+
+async function backendSearchPlaces(q, region = '') {
+  try {
+    const list = await request.get('/geo/search', {
+      params: { q, region },
+      silent: true,
+      timeout: 5500
+    })
+    return Array.isArray(list) ? list : []
+  } catch {
+    return []
   }
 }
 
@@ -239,7 +356,7 @@ function onKeywordInput(val) {
       let mapped = []
       if (suggestionSvc && !tmapWebServiceBlocked) {
         try {
-          const res = await suggestionSvc.getSuggestions({ keyword: q })
+          const res = await withTimeout(suggestionSvc.getSuggestions({ keyword: q }))
           if (seq !== searchSeq) return
           const list = Array.isArray(res?.data) ? res.data : []
           mapped = list
@@ -271,6 +388,11 @@ function onKeywordInput(val) {
       }
 
       if (!mapped.length) {
+        mapped = await backendSearchPlaces(q, '')
+        if (seq !== searchSeq) return
+      }
+
+      if (!mapped.length) {
         mapped = await nominatimSearch(q)
         if (seq !== searchSeq) return
       }
@@ -295,7 +417,7 @@ async function searchDirectly() {
   try {
     if (geocoder && !tmapWebServiceBlocked) {
       try {
-        const res = await geocoder.getLocation({ address: q })
+        const res = await withTimeout(geocoder.getLocation({ address: q }))
         const loc = res?.result?.location
         if (loc?.lat != null && loc?.lng != null) {
           showSuggestions.value = false
@@ -305,6 +427,11 @@ async function searchDirectly() {
       } catch (err) {
         if (err?.status === 110) tmapWebServiceBlocked = true
       }
+    }
+    const backendFound = await backendSearchPlaces(q, '')
+    if (backendFound.length) {
+      selectSuggestion(backendFound[0])
+      return
     }
     const found = await nominatimSearch(q)
     if (found.length) {
@@ -334,19 +461,11 @@ function selectSuggestion(item) {
   })
 }
 
-function stripHouseSuffix(text) {
-  return String(text || '')
-    .replace(/[（(][^）)]*[）)]/g, ' ')
-    .replace(/\d+\s*(号楼|栋|幢|座|单元|层|楼|室|房|户).*$/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-}
-
-async function geocodeSingleQuery(q) {
+async function geocodeSingleQuery(q, { region = '', skipNominatim = false } = {}) {
   if (!q) return null
   if (geocoder && !tmapWebServiceBlocked) {
     try {
-      const res = await geocoder.getLocation({ address: q })
+      const res = await withTimeout(geocoder.getLocation({ address: q }))
       const loc = res?.result?.location
       if (loc?.lat != null && loc?.lng != null) {
         return {
@@ -357,20 +476,37 @@ async function geocodeSingleQuery(q) {
             res?.result?.address_components?.province,
             res?.result?.address_components?.city,
             res?.result?.address_components?.district
-          )
+          ),
+          exact: true
         }
       }
     } catch (err) {
       if (err?.status === 110) tmapWebServiceBlocked = true
     }
   }
-  const found = await nominatimSearch(q)
-  if (found.length) {
+
+  const backendList = await backendSearchPlaces(q, region)
+  if (backendList.length) {
+    const top = backendList[0]
     return {
-      lat: found[0].lat,
-      lng: found[0].lng,
-      title: found[0].sub || found[0].title || q,
-      region: found[0].region || ''
+      lat: Number(top.lat),
+      lng: Number(top.lng),
+      title: top.sub || top.title || q,
+      region: top.region || '',
+      exact: Boolean(top.exact)
+    }
+  }
+
+  if (!skipNominatim) {
+    const found = await nominatimSearch(q)
+    if (found.length) {
+      return {
+        lat: found[0].lat,
+        lng: found[0].lng,
+        title: found[0].sub || found[0].title || q,
+        region: found[0].region || '',
+        exact: true
+      }
     }
   }
   return null
@@ -380,56 +516,94 @@ async function geocodeSingleQuery(q) {
 async function locateByAddress(regionText, addressText, { silent = false } = {}) {
   const reg = String(regionText || '').trim()
   const addr = String(addressText || '').trim()
-  const full = [reg, addr].filter(Boolean).join(' ').trim()
+  const full = mergeRegionAndAddress(reg, addr)
   if (!full) {
     if (!silent) ElMessage.warning('请先填写所在地区或详细地址')
     return false
   }
-  const cleanedAddr = stripHouseSuffix(addr)
-  const candidates = []
-  const pushUnique = (q, exact) => {
-    const s = String(q || '').trim()
-    if (s && !candidates.some((c) => c.q === s)) candidates.push({ q: s, exact })
-  }
-  pushUnique(full, true)
-  if (cleanedAddr && cleanedAddr !== addr) {
-    pushUnique([reg, cleanedAddr].filter(Boolean).join(' '), true)
-  }
-  if (addr) pushUnique(addr, true)
-  if (cleanedAddr && cleanedAddr !== addr) pushUnique(cleanedAddr, true)
-  if (reg) pushUnique(reg, false)
+  const candidates = buildGeocodeCandidates(reg, addr)
 
   const seq = ++geocodeSeq
   resolving.value = true
   try {
+    let nominatimDown = false
+    let areaFallback = null
+
     for (const cand of candidates) {
       let hit = null
       try {
-        hit = await geocodeSingleQuery(cand.q)
+        hit = await geocodeSingleQuery(cand.q, {
+          region: reg,
+          skipNominatim: nominatimDown
+        })
       } catch {
+        nominatimDown = true
         hit = null
       }
       if (seq !== geocodeSeq) return false
       if (hit) {
-        setMarker(hit.lat, hit.lng, true, cand.exact ? 16 : 13)
-        pickedPreview.value = cand.exact
+        const isExact = Boolean(cand.expectExact && hit.exact)
+        if (!isExact && cand.expectExact) {
+          // 仅命中城市/区县级时先暂存，继续尝试更干净的候选词以争取精准到街道/地标
+          if (!areaFallback) areaFallback = hit
+          continue
+        }
+        setMarker(hit.lat, hit.lng, true, isExact ? 16 : 14)
+        pickedPreview.value = isExact
           ? `已按填写地址定位：${hit.title}`
-          : `已定位到「${reg}」附近，可点击地图微调精确位置`
+          : `已定位到「${hit.region || reg}」附近，可点击地图微调精确位置`
         emit('locate', {
           latitude: pickedLat.value,
           longitude: pickedLng.value,
           region: !reg && hit.region ? hit.region : '',
           location: (addr || hit.title || reg).slice(0, 100),
-          exact: cand.exact
+          exact: isExact
         })
         if (!silent) {
-          ElMessage.success(cand.exact ? '已在地图上定位到该地址，可点击地图微调' : '已定位到所在区域，请点击地图微调精确位置')
+          ElMessage.success(isExact ? '已在地图上定位到该地址，可点击地图微调' : '已定位到所在区域，请点击地图微调精确位置')
         }
         return true
       }
     }
+
+    // 优先使用已命中的区域级结果（比本地模糊词更贴近用户填写的城市）
+    if (areaFallback) {
+      setMarker(areaFallback.lat, areaFallback.lng, true, 14)
+      pickedPreview.value = `已定位到「${areaFallback.region || reg}」附近，可点击地图微调精确位置`
+      emit('locate', {
+        latitude: pickedLat.value,
+        longitude: pickedLng.value,
+        region: !reg && areaFallback.region ? areaFallback.region : '',
+        location: (addr || areaFallback.title || reg).slice(0, 100),
+        exact: false
+      })
+      if (!silent) {
+        ElMessage.success('已定位到所在区域，请点击地图微调精确位置')
+      }
+      return true
+    }
+
+    // 外部地理编码超时或不可用时，尝试后端本地地标库匹配
+    const localHit = await backendLandmarkFallback(full)
+    if (seq !== geocodeSeq) return false
+    if (localHit) {
+      setMarker(localHit.lat, localHit.lng, true, 15)
+      pickedPreview.value = `已匹配地标：${localHit.title}`
+      emit('locate', {
+        latitude: pickedLat.value,
+        longitude: pickedLng.value,
+        region: '',
+        location: (addr || localHit.title || reg).slice(0, 100),
+        exact: false
+      })
+      if (!silent) {
+        ElMessage.success('已匹配到附近地标，可点击地图微调精确位置')
+      }
+      return true
+    }
+
     if (!silent) {
-      ElMessage.warning('未能解析该地址，请尝试补充城市名称或在地图上直接点击选点')
+      ElMessage.warning('未能解析该地址（网络超时或未命中），请尝试补充城市名称或在地图上直接点击选点')
     }
     return false
   } finally {
@@ -443,13 +617,38 @@ async function locateMe() {
   if (!mapReady.value) return
   locating.value = true
   try {
-    const pos = await currentGcjPosition(8000)
-    if (!pos) {
-      ElMessage.warning('未能获取当前定位，可搜索地点或直接点击地图选点')
+    const pos = await locateCurrentPosition({ browserTimeout: 5000, ipTimeout: 4500 })
+    if (!pos || pos.lat == null || pos.lng == null) {
+      const tip =
+        pos?.browserErrorCode === 1
+          ? '浏览器已禁止本站定位：点地址栏左侧图标 → 网站设置 → 位置改为「允许」后重试'
+          : '当前网络下无法获取精确位置，可搜索小区名或直接点击地图选点'
+      ElMessage.warning(tip)
       return
     }
-    await pickCoordinate(pos.lat, pos.lng, { pan: true, zoom: 16 })
-    ElMessage.success('已定位到当前位置，可点击地图微调')
+
+    if (pos.source === 'browser') {
+      await pickCoordinate(pos.lat, pos.lng, { pan: true, zoom: 16 })
+      ElMessage.success('已定位到当前位置并填入地址，可点击地图微调')
+      return
+    }
+
+    // IP 城市级定位兜底：同样走国内逆地理编码，自动回填所在地区与详细地址
+    const areaLabel = pos.region || [pos.province, pos.city].filter(Boolean).join(' ') || '当前所在城市'
+    await pickCoordinate(pos.lat, pos.lng, {
+      pan: true,
+      zoom: 14,
+      fallbackRegion: pos.region || '',
+      fallbackAddress: pos.city || pos.region || ''
+    })
+
+    if (pos.vpnMismatch) {
+      ElMessage.info(`浏览器定位落在海外代理节点，已按国内网络定位到「${areaLabel}」并回填地址，请点击地图微调`)
+    } else if (pos.browserErrorCode === 1) {
+      ElMessage.info(`浏览器未允许定位，已按网络定位到「${areaLabel}」并回填地址；允许定位后可精确到你所在位置`)
+    } else {
+      ElMessage.info(`已按网络定位到「${areaLabel}」并回填地址，请搜索小区或点击地图微调`)
+    }
   } finally {
     locating.value = false
   }
@@ -469,24 +668,9 @@ async function initMap() {
       suggestionSvc = new TMap.service.Suggestion({ pageSize: 8 })
     }
 
-    let initLat = pickedLat.value ?? DEFAULT_CENTER.lat
-    let initLng = pickedLng.value ?? DEFAULT_CENTER.lng
-    let initZoom = pickedLat.value != null ? 16 : 13
-
-    // 编辑/新建时若已有文字地址但没坐标，尝试先定位地图中心到该地址
-    const seedText = [props.region, props.address].filter(Boolean).join(' ').trim()
-    if (pickedLat.value == null && seedText) {
-      try {
-        const hit = await geocodeSingleQuery(seedText)
-        if (hit) {
-          initLat = hit.lat
-          initLng = hit.lng
-          initZoom = 15
-        }
-      } catch {
-        /* 保持默认中心 */
-      }
-    }
+    const initLat = pickedLat.value ?? DEFAULT_CENTER.lat
+    const initLng = pickedLng.value ?? DEFAULT_CENTER.lng
+    const initZoom = pickedLat.value != null ? 16 : 13
 
     map = new TMap.Map(mapEl.value, {
       center: new TMap.LatLng(initLat, initLng),
@@ -518,6 +702,12 @@ async function initMap() {
     })
     mapReady.value = true
     status.value = ''
+
+    // 编辑/新建时若已有文字地址但没坐标，在地图渲染完成后异步定位，避免阻塞地图加载
+    const seedText = [props.region, props.address].filter(Boolean).join(' ').trim()
+    if (pickedLat.value == null && seedText) {
+      locateByAddress(props.region, props.address, { silent: true })
+    }
   } catch (e) {
     status.value = '地图加载失败：' + (e?.message || '请检查网络或密钥配置')
   }

@@ -1,12 +1,16 @@
 <script setup>
-import { reactive, ref, onMounted, computed } from 'vue'
+import { reactive, ref, onMounted, computed, nextTick, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import { ElMessage } from 'element-plus'
 import { REALNAME_STATUS_META } from '@/utils/constants'
 import { updateProfile, updatePassword, getRealname, submitRealname } from '@/api/user'
 import AvatarUploader from '@/components/AvatarUploader.vue'
 
+const route = useRoute()
+const router = useRouter()
 const user = useUserStore()
+const highlightRealname = ref(false)
 const form = reactive({ nickname: '', phone: '' })
 const password = reactive({ oldPassword: '', newPassword: '' })
 const profileBusy = ref(false)
@@ -72,13 +76,28 @@ async function submitRealnameForm() {
   }
 }
 
+function scrollToRealnameIfNeeded() {
+  if (route.hash !== '#realname') return
+  nextTick(() => {
+    const el = document.getElementById('realname')
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      highlightRealname.value = true
+      setTimeout(() => { highlightRealname.value = false }, 1800)
+    }
+  })
+}
+
+watch(() => route.hash, scrollToRealnameIfNeeded)
+
 onMounted(async () => {
   try {
     const me = await user.fetchMe()
     form.nickname = me.nickname || ''
     form.phone = me.phone || ''
   } catch {}
-  loadRealname()
+  await loadRealname()
+  scrollToRealnameIfNeeded()
 })
 
 async function saveProfile() {
@@ -144,8 +163,17 @@ async function savePassword() {
       </el-card>
 
       <div class="profile-side">
-        <el-card>
-          <h2 class="card-section-title">实名认证</h2>
+        <el-card id="realname" :class="{ 'rn-card-highlight': highlightRealname }">
+          <div class="rn-card-head">
+            <h2 class="card-section-title">实名认证</h2>
+            <el-button
+              v-if="user.isAdmin"
+              link
+              type="primary"
+              size="small"
+              @click="router.push({ path: '/admin/audits', query: { tab: 'realnames' } })"
+            >前往审核用户实名申请 →</el-button>
+          </div>
           <p class="muted" style="margin: 0 0 12px">通过实名后即可发布闲置或下单租用物品。</p>
           <el-skeleton v-if="!rnLoaded" :rows="3" animated />
           <template v-else>
@@ -213,6 +241,24 @@ async function savePassword() {
   display: flex;
   flex-direction: column;
   gap: 20px;
+}
+
+.rn-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.rn-card-head .card-section-title {
+  margin-bottom: 6px;
+}
+
+.rn-card-highlight {
+  border-color: var(--brand, #fe1251) !important;
+  box-shadow: 0 0 0 3px rgba(254, 18, 81, 0.14) !important;
+  transition: box-shadow 0.25s ease, border-color 0.25s ease;
 }
 
 .rn-status-line {

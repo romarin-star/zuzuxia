@@ -65,9 +65,18 @@ public class OrderService {
         }
         var ownerRow=db.one("select nickname,avatar,phone from user where id=?",o.get("ownerId"));
         var renterRow=db.one("select nickname,avatar,phone from user where id=?",o.get("renterId"));
-        if(ownerRow!=null){o.put("ownerNickname",ownerRow.get("nickname"));o.put("ownerAvatar",ownerRow.get("avatar"));}
-        if(renterRow!=null){o.put("renterNickname",renterRow.get("nickname"));o.put("renterAvatar",renterRow.get("avatar"));}
+        if(ownerRow!=null){o.put("ownerNickname",ownerRow.get("nickname"));o.put("ownerAvatar",ownerRow.get("avatar"));o.put("ownerPhone",ownerRow.get("phone"));}
+        if(renterRow!=null){o.put("renterNickname",renterRow.get("nickname"));o.put("renterAvatar",renterRow.get("avatar"));o.put("renterPhone",renterRow.get("phone"));}
         enrichPickupDisplay(o, ownerRow);
+        if(o.get("depositAmount")!=null){
+            BigDecimal depositAmt = decimal(o,"depositAmount");
+            BigDecimal rem = remaining(o).max(BigDecimal.ZERO);
+            BigDecimal deductedAmt = depositAmt.subtract(rem).max(BigDecimal.ZERO);
+            o.put("remainingDeposit", rem);
+            o.put("deductedAmount", deductedAmt);
+            List<Map<String,Object>> logs = db.rows("select id,abs(amount) amount,remark,created_at from wallet_transaction where order_id=? and user_id=? and type='DEPOSIT_DEDUCT' order by id desc", id, o.get("renterId"));
+            o.put("deductionLogs", logs == null ? List.of() : logs);
+        }
         o.put("reviewed",db.count("select count(*) from review where order_id=? and reviewer_id=?",id,uid)>0);
         o.put("reviews",db.rows("select r.*,u.nickname reviewer_nickname,u.avatar reviewer_avatar from review r join user u on u.id=r.reviewer_id where order_id=?",id));
         return o;
@@ -86,6 +95,9 @@ public class OrderService {
                 a.addAll(valid);
             }
         }
+        if("true".equalsIgnoreCase(q.get("disputedOnly"))){
+            from+=" and (o.status='DISPUTED' or (o.dispute_reason is not null and o.dispute_reason <> ''))";
+        }
         if(q.containsKey("keyword")&&!q.get("keyword").isBlank()){
             String like="%"+q.get("keyword").trim()+"%";
             from+=" and (i.title like ? or o.order_no like ?)";
@@ -96,6 +108,7 @@ public class OrderService {
             +"coalesce(nullif(i.cover_image,''),(select im.url from item_image im where im.item_id=i.id order by im.sort asc,im.id asc limit 1)) item_first_image,"
             +"u.nickname renter_nickname,u.avatar renter_avatar,v.nickname owner_nickname,v.avatar owner_avatar,"
             +"(o.status='OVERDUE' or (o.status='RENTING' and o.end_date<current_date)) overdue,"
+            +"coalesce((select sum(abs(wt.amount)) from wallet_transaction wt where wt.order_id=o.id and wt.user_id=o.renter_id and wt.type='DEPOSIT_DEDUCT'),0) deducted_amount,"
             +"(select count(*) from review r where r.order_id=o.id and r.reviewer_id="+viewer+") reviewed";
         var page=db.page(cols,from,a,Integer.parseInt(q.getOrDefault("page","1")),Integer.parseInt(q.getOrDefault("size","10")),"o.id desc");
         @SuppressWarnings("unchecked")
@@ -122,11 +135,13 @@ public class OrderService {
         }
         long rentedTotal=db.count("select count(*) from orders where renter_id=?",uid);
         long lentTotal=db.count("select count(*) from orders where owner_id=?",uid);
+        long disputeTotal=db.count("select count(*) from orders where "+col+"=? and (status='DISPUTED' or (dispute_reason is not null and dispute_reason <> ''))",uid);
         Map<String,Object> res=new LinkedHashMap<>();
         res.put("all",all);
         res.put("counts",counts);
         res.put("rentedTotal",rentedTotal);
         res.put("lentTotal",lentTotal);
+        res.put("disputeTotal",disputeTotal);
         return res;
     }
 
@@ -277,7 +292,7 @@ public class OrderService {
         return null;
     }
 
-    public BigDecimal remaining(Map<String,Object>o){var deducted=db.one("select coalesce(sum(amount),0) amount from wallet_transaction where order_id=? and user_id=? and type='DEPOSIT_DEDUCT'",o.get("id"),o.get("renterId"));return decimal(o,"depositAmount").add(decimal(deducted,"amount"));}
+    public BigDecimal remaining(Map<String,Object>o){var deducted=db.one("select coalesce(sum(amount),0) amount from wallet_transaction where order_id=? and user_id=? and type='DEPOSIT_DEDUCT'",o.get("id"),o.get("renterId"));BigDecimal dep=o.get("depositAmount")==null?BigDecimal.ZERO:decimal(o,"depositAmount");BigDecimal ded=deducted==null||deducted.get("amount")==null?BigDecimal.ZERO:decimal(deducted,"amount");return dep.add(ded);}
 
     @Transactional(isolation=Isolation.READ_COMMITTED) public Map<String,Object> action(long id,String action,String reason){
         var o=lock(id);long uid=UserContext.requireUserId(),owner=Inputs.id(o.get("ownerId")),renter=Inputs.id(o.get("renterId"));
@@ -560,12 +575,49 @@ public class OrderService {
                 notify.push(owner,"ORDER_FINISHED","订单已完成",ownerTip.toString(),"ORDER",orderId);
                 notify.push(renter,"ORDER_FINISHED","订单已完成",renterTip.toString(),"ORDER",orderId);
             }
-            case "DISPUTED"->notify.push(renter,"ORDER_DISPUTE","出租方已登记损坏","「"+title+"」出租方已登记损坏并进入争议处理"+(reason==null||reason.isBlank()?"":"："+reason),"ORDER",orderId);
+            case "DISPUTED"->{
+                String reasonText = (reason==null||reason.isBlank()) ? "" : "：" + reason;
+                notify.push(renter,"ORDER_DISPUTE","出租方已登记损坏","「"+title+"」出租方已登记损坏并提交平台争议仲裁"+reasonText+"，请留意订单详情与平台仲裁进展","ORDER",orderId);
+                notify.push(owner,"ORDER_DISPUTE","争议仲裁申请已提交","「"+title+"」的损坏争议已提交平台仲裁"+reasonText+"，管理员核查后将向双方同步处理结果","ORDER",orderId);
+                List<Map<String,Object>> admins = db.rows("select id from user where role='ADMIN' and status='NORMAL'");
+                if (admins != null) {
+                    for (var adm : admins) {
+                        long aid = Inputs.id(adm.get("id"));
+                        if (aid != owner && aid != renter) {
+                            notify.push(aid,"ORDER_DISPUTE","新的争议订单待仲裁","「"+title+"」已由出租方登记损坏并进入争议仲裁"+reasonText+"，请前往争议仲裁台及时处理","ORDER",orderId);
+                        }
+                    }
+                }
+            }
             default->{}
         }
     }
 
-    @Transactional(isolation=Isolation.READ_COMMITTED) public void deduct(long id,Map<String,Object>b){require(UserContext.isAdmin(),FORBIDDEN);var o=lock(id);require(Set.of("RENTING","RETURNING","OVERDUE","DISPUTED").contains(o.get("status")),ORDER_STATUS_INVALID);var amount=money(b.get("amount"),false);require(amount.compareTo(remaining(o))<=0,PARAM_ERROR);long renter=Inputs.id(o.get("renterId")),owner=Inputs.id(o.get("ownerId"));wallet.lockUsers(owner,renter);String remark=text(b,"remark",1,240);wallet.change(renter,BigDecimal.ZERO,amount.negate(),"DEPOSIT_DEDUCT",id,remark);wallet.change(owner,amount,BigDecimal.ZERO,"RENT_INCOME",id,"押金赔付："+remark);}
+    @Transactional(isolation=Isolation.READ_COMMITTED) public void deduct(long id,Map<String,Object>b){
+        require(UserContext.isAdmin(),FORBIDDEN);
+        var o=lock(id);
+        require(Set.of("RENTING","RETURNING","OVERDUE","DISPUTED").contains(o.get("status")),ORDER_STATUS_INVALID);
+        var amount=money(b.get("amount"),false);
+        BigDecimal beforeRemaining = remaining(o);
+        require(amount.compareTo(beforeRemaining)<=0,PARAM_ERROR);
+        long renter=Inputs.id(o.get("renterId")),owner=Inputs.id(o.get("ownerId"));
+        wallet.lockUsers(owner,renter);
+        String remark=text(b,"remark",1,240);
+        wallet.change(renter,BigDecimal.ZERO,amount.negate(),"DEPOSIT_DEDUCT",id,remark);
+        wallet.change(owner,amount,BigDecimal.ZERO,"RENT_INCOME",id,"押金赔付："+remark);
+        BigDecimal afterRemaining = beforeRemaining.subtract(amount).max(BigDecimal.ZERO);
+        var titleRow = db.one("select title from item where id=?", o.get("itemId"));
+        String title = titleRow == null ? "租赁物品" : String.valueOf(titleRow.getOrDefault("title", "租赁物品"));
+        notify.push(renter, "ORDER_DISPUTE_DEDUCT", "平台仲裁已扣除押金",
+                "「" + title + "」经平台争议仲裁定损，已从冻结押金中扣除 ¥" + amount.toPlainString()
+                        + " 赔付给出租方（原因：" + remark + "），当前剩余押金 ¥" + afterRemaining.toPlainString(),
+                "ORDER", id);
+        notify.push(owner, "ORDER_DISPUTE_DEDUCT", "平台仲裁押金赔付已到账",
+                "「" + title + "」经平台争议仲裁定损，已向您钱包赔付押金 ¥" + amount.toPlainString()
+                        + "（原因：" + remark + "）",
+                "ORDER", id);
+        publishOrderUpdate(id, String.valueOf(o.get("status")), owner, renter);
+    }
 
     /** 管理员仲裁完结争议订单：退还剩余押金、结算租金与逾期费用并释放物品 */
     @Transactional(isolation=Isolation.READ_COMMITTED)
@@ -577,10 +629,29 @@ public class OrderService {
         wallet.lockUsers(owner, renter);
         String remark = text(b, "remark", 0, 240);
         if (remark.isBlank()) remark = "管理员仲裁完结争议";
+        BigDecimal depositAmt = o.get("depositAmount") == null ? BigDecimal.ZERO : decimal(o, "depositAmount");
+        BigDecimal remainingBeforeSettle = remaining(o).max(BigDecimal.ZERO);
+        BigDecimal deductedAmt = depositAmt.subtract(remainingBeforeSettle).max(BigDecimal.ZERO);
         OrderOverduePolicy.Settlement settlement = settleFunds(id, owner, renter, o, "争议结单退剩余押金");
         db.update("update orders set status='FINISHED', finished_at=current_timestamp, finish_remark=? where id=?", remark, id);
         boolean autoOffShelf = applyRentalModeAfterFinish(o.get("itemId"), owner);
-        notifyByStatus("FINISHED", id, UserContext.requireUserId(), owner, renter, remark, null, null, settlement, autoOffShelf);
+
+        var titleRow = db.one("select title from item where id=?", o.get("itemId"));
+        String title = titleRow == null ? "租赁物品" : String.valueOf(titleRow.getOrDefault("title", "租赁物品"));
+        StringBuilder ownerMsg = new StringBuilder("「").append(title).append("」争议已由平台仲裁结单，结论：").append(remark);
+        StringBuilder renterMsg = new StringBuilder("「").append(title).append("」争议已由平台仲裁结单，结论：").append(remark);
+        if (deductedAmt.signum() > 0) {
+            ownerMsg.append("；累计已赔付押金 ¥").append(deductedAmt.toPlainString());
+            renterMsg.append("；累计已扣赔押金 ¥").append(deductedAmt.toPlainString());
+        }
+        ownerMsg.append("，租金已结算到账");
+        renterMsg.append("，剩余押金 ¥").append(remainingBeforeSettle.toPlainString()).append(" 已退回钱包");
+        if (autoOffShelf) {
+            ownerMsg.append("（一次租赁已自动下架）");
+        }
+        notify.push(owner, "ORDER_DISPUTE_RESOLVED", "争议订单已仲裁结单", ownerMsg.toString(), "ORDER", id);
+        notify.push(renter, "ORDER_DISPUTE_RESOLVED", "争议订单已仲裁结单", renterMsg.toString(), "ORDER", id);
+
         chat.syncOrderStatus(id, "FINISHED");
         publishOrderUpdate(id, "FINISHED", owner, renter);
         return detail(id);

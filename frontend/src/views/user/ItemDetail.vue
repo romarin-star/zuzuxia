@@ -2,13 +2,13 @@
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import request from '@/api/request'
-import { getItem } from '@/api/item'
+import { getItem, resubmitItem } from '@/api/item'
 import { chatApi } from '@/api/chat'
 import { useUserStore } from '@/stores/user'
 import { useAuthModalStore } from '@/stores/authModal'
 import { useFavoritesStore } from '@/stores/favorites'
 import { useFollowsStore } from '@/stores/follows'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { rentalTotal, availableDate, isDateRangeAvailable } from '@/utils/rental'
 import { itemArt, itemFallbackArt } from '@/utils/storefront'
 import MiniMap from '@/components/MiniMap.vue'
@@ -30,63 +30,45 @@ const rentDialogOpen = ref(false)
 const rentDialogPayload = ref({})
 const contactBusy = ref(false)
 const loading = ref(false)
+const resubmitting = ref(false)
 const error = ref('')
+
+async function handleResubmit() {
+  if (!item.value || resubmitting.value) return
+  try {
+    await ElMessageBox.confirm(`确认将「${item.value.title}」重新发起上架审核？`, '重新发起审核', {
+      type: 'warning',
+      confirmButtonText: '确认提交',
+      cancelButtonText: '取消'
+    })
+    resubmitting.value = true
+    const updated = await resubmitItem(item.value.id)
+    if (updated) item.value = { ...item.value, ...updated }
+    ElMessage.success('已重新发起审核，管理员审核通过后将自动上架')
+    window.dispatchEvent(new CustomEvent('zuzuxia:notifications-updated'))
+  } catch {} finally {
+    resubmitting.value = false
+  }
+}
 let loadSeq = 0
-const mainPanelRef = ref(null)
 const rentPanelRef = ref(null)
 
-const DETAIL_SINGLE_COL_QUERY = '(max-width: 850px)'
-
 function resetPanelScroll() {
-  for (const panelRef of [mainPanelRef, rentPanelRef]) {
-    const root = panelRef.value?.$el
-    const body = root?.querySelector?.('.el-card__body') || root
-    if (body) body.scrollTop = 0
-  }
-}
-
-function canElementScrollY(el, deltaY) {
-  if (!el) return false
-  const { overflowY } = window.getComputedStyle(el)
-  if (overflowY !== 'auto' && overflowY !== 'scroll' && overflowY !== 'overlay') {
-    return false
-  }
-  const maxScrollTop = el.scrollHeight - el.clientHeight
-  if (maxScrollTop <= 1) return false
-  if (deltaY < 0) return el.scrollTop > 0.5
-  if (deltaY > 0) return el.scrollTop < maxScrollTop - 1
-  return false
-}
-
-function onPanelWheel(event) {
-  // 单列窄屏布局维持正常整页滚动
-  if (window.matchMedia(DETAIL_SINGLE_COL_QUERY).matches) return
-  if (event.ctrlKey || event.defaultPrevented) return
-
-  const panel = event.currentTarget
-  const deltaY = event.deltaY
-  if (!panel || !deltaY) return
-
-  const scrollContainer = panel.querySelector('.el-card__body') || panel
-
-  // 优先放行面板内部可滚动子元素（如多行留言输入框）
-  let node = event.target instanceof Element ? event.target : event.target?.parentElement
-  while (node && node !== scrollContainer && node !== panel) {
-    if (canElementScrollY(node, deltaY)) return
-    node = node.parentElement
-  }
-
-  // 当前栏仍可沿滚轮方向滚动时交由原生滚动处理
-  if (canElementScrollY(scrollContainer, deltaY)) return
-
-  // 到顶、到底或当前栏无需滚动时阻止穿透到外层页面，保证仅在空白处滚轮才滚动页面
-  event.preventDefault()
+  const root = rentPanelRef.value?.$el
+  const body = root?.querySelector?.('.el-card__body') || root
+  if (body) body.scrollTop = 0
 }
 
 const total = computed(() => item.value ? rentalTotal(item.value.dailyPrice, item.value.deposit, dates.value) : null)
 const art = computed(() => itemArt(item.value))
 const fallbackArt = computed(() => itemFallbackArt(item.value))
 const isOwner = computed(() => Number(item.value?.ownerId) === Number(user.userInfo?.id))
+const realnameStatus = computed(() => String(user.userInfo?.realnameStatus || 'NONE').toUpperCase())
+const needsRealname = computed(() => user.isLogin && !isOwner.value && realnameStatus.value !== 'APPROVED')
+
+function goRealname() {
+  router.push({ path: '/profile', hash: '#realname' })
+}
 const ownerFollowed = computed(() => !isOwner.value && follows.isFollowing(item.value?.ownerId, item.value?.ownerFollowed))
 const followPending = computed(() => follows.state.pending.has(Number(item.value?.ownerId)))
 const isRented = computed(() => !!item.value?.rented)
@@ -303,6 +285,19 @@ async function rent() {
     return
   }
   if (isOwner.value) return ElMessage.warning('不能租用自己发布的物品')
+  if (realnameStatus.value !== 'APPROVED') {
+    const latestMe = await user.fetchMe().catch(() => null)
+    const st = String(latestMe?.realnameStatus || realnameStatus.value || 'NONE').toUpperCase()
+    if (st !== 'APPROVED') {
+      ElMessage.warning(
+        st === 'PENDING'
+          ? '您的实名认证正在审核中，审核通过后即可租用物品'
+          : '租用物品前请先完成实名认证，正在为您跳转到认证页面'
+      )
+      goRealname()
+      return
+    }
+  }
   if (isOtherCity.value) return ElMessage.warning(`该物品位于${item.value.city || '其他城市'}，与您当前所在城市不一致，暂不可租借`)
   if (isRented.value) return ElMessage.warning('该物品当前已被租用，暂不可下单')
   if (total.value === null) return ElMessage.warning('请选择有效租期')
@@ -362,7 +357,12 @@ async function confirmRentOrder() {
     ElMessage.success('订单已生成，请在 2 小时内完成支付')
     user.fetchMe().catch(() => {})
     router.push('/orders')
-  } catch {} finally {
+  } catch (e) {
+    if (String(e?.message || '').includes('实名')) {
+      rentDialogOpen.value = false
+      goRealname()
+    }
+  } finally {
     busy.value = false
   }
 }
@@ -456,12 +456,8 @@ onBeforeUnmount(() => {
   </el-alert>
   <el-skeleton v-if="loading && !item" :rows="8" animated style="padding: 24px" />
   <div v-else-if="item" class="detail-grid item-detail-grid">
-    <!-- Left: Item info -->
-    <el-card
-      ref="mainPanelRef"
-      class="detail-main detail-scroll-panel"
-      @wheel="onPanelWheel"
-    >
+    <!-- Left: Item info (natural full-page flow) -->
+    <el-card class="detail-main">
       <div
         class="detail-image-wrap"
         :tabindex="galleryImages.length > 1 ? 0 : undefined"
@@ -644,11 +640,10 @@ onBeforeUnmount(() => {
       </div>
     </el-card>
 
-    <!-- Right: 主人看是管理卡，其他人看是下单面板 -->
+    <!-- Right: 主人看是管理卡，其他人看是下单面板（随页面滚动吸顶） -->
     <el-card
       ref="rentPanelRef"
-      class="rent-panel detail-scroll-panel"
-      @wheel="onPanelWheel"
+      class="rent-panel"
     >
       <p class="eyebrow">{{ isOwner ? '我的物品' : '按天租赁' }}</p>
       <h2 class="price rent-price">¥{{ item.dailyPrice }} <small>/ 天</small></h2>
@@ -677,6 +672,14 @@ onBeforeUnmount(() => {
           description="点击下方「修改并重新提交」调整信息后会自动重新送审。"
         />
         <el-alert
+          v-else-if="item.status === 'DELISTED'"
+          type="error"
+          show-icon
+          :closable="false"
+          title="该物品已被管理员违规下架"
+          description="整改信息后可点击「修改并重新提交」，或直接点击「重新发起审核」再次送审。"
+        />
+        <el-alert
           v-else-if="item.status === 'PENDING_REVIEW'"
           type="warning"
           show-icon
@@ -684,15 +687,34 @@ onBeforeUnmount(() => {
           title="平台审核中，审核通过后将自动上架"
         />
         <p class="muted owner-mgmt-tip">
-          点「{{ item.status === 'REJECTED_APPROVAL' ? '修改并重新提交' : '编辑信息' }}」修改价格、押金、图片与可租时段；想暂停出租，可在「我的发布」里下架。
+          点「{{ item.status === 'REJECTED_APPROVAL' || item.status === 'DELISTED' ? '修改并重新提交' : '编辑信息' }}」修改价格、押金、图片与可租时段；想暂停出租，可在「我的发布」里下架。
         </p>
         <el-button type="primary" size="large" class="owner-mgmt-btn" @click="router.push('/publish?id=' + item.id)">
-          {{ item.status === 'REJECTED_APPROVAL' ? '修改并重新提交' : '编辑信息' }}
+          {{ item.status === 'REJECTED_APPROVAL' || item.status === 'DELISTED' ? '修改并重新提交' : '编辑信息' }}
         </el-button>
+        <el-button
+          v-if="item.status === 'DELISTED'"
+          type="warning"
+          plain
+          size="large"
+          class="owner-mgmt-btn"
+          :loading="resubmitting"
+          @click="handleResubmit"
+        >重新发起审核</el-button>
         <el-button size="large" class="owner-mgmt-btn" @click="router.push('/items/mine')">去我的发布</el-button>
       </div>
 
       <template v-else>
+        <div v-if="needsRealname" class="realname-gate-banner">
+          <div class="realname-gate-copy">
+            <strong>{{ realnameStatus === 'PENDING' ? '实名认证审核中' : '租用前需先完成实名认证' }}</strong>
+            <span>{{ realnameStatus === 'PENDING' ? '管理员核验通过后即可立即下单租用' : '提交实名认证并通过审核后即可租用物品' }}</span>
+          </div>
+          <el-button type="primary" size="small" round @click="goRealname">
+            {{ realnameStatus === 'PENDING' ? '查看认证状态' : '去实名认证' }}
+          </el-button>
+        </div>
+
         <el-alert
           v-if="isOtherCity"
           :title="`该物品位于${item.city || '其他城市'}，与您当前所在城市（${item.viewerCity || '未知'}）不一致，暂不可租借`"
@@ -783,9 +805,10 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .item-detail-grid{margin-top:0;align-items:start}
-.detail-scroll-panel{max-height:max(320px,calc(100vh - 196px));max-height:max(320px,calc(100dvh - 196px));overflow:hidden}
-.detail-scroll-panel :deep(.el-card__body){min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:contain;scrollbar-width:none;-ms-overflow-style:none}
-.detail-scroll-panel :deep(.el-card__body)::-webkit-scrollbar{display:none;width:0;height:0}
+.realname-gate-banner{margin-top:16px;padding:12px 14px;border-radius:14px;background:var(--brand-soft,#fff0f4);border:1px solid var(--brand-line,#ffd3de);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.realname-gate-copy{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.realname-gate-copy strong{font-size:13px;font-weight:700;color:var(--ink-strong,#1d1d1d)}
+.realname-gate-copy span{font-size:12px;color:var(--muted,#595959);line-height:1.45}
 .detail-image-wrap{position:relative;border-radius:14px;overflow:hidden;background:var(--grover-surface,#f5f5f5);margin:-20px -20px 0;outline:none}
 .gallery-stage{position:relative;width:100%;aspect-ratio:16/9;overflow:hidden;background:var(--grover-surface,#f5f5f5)}
 .gallery-track{display:flex;width:100%;height:100%;will-change:transform}
@@ -859,7 +882,10 @@ onBeforeUnmount(() => {
 .review-meta{font-size:13px;color:var(--grover-muted,#545454);margin:0 0 4px}
 .review-content{color:var(--grover-ink,#282828);margin:0}
 
-.rent-panel{align-self:start}
+.rent-panel{position:sticky;top:96px;align-self:start;max-height:calc(100vh - 116px);max-height:calc(100dvh - 116px);display:flex;flex-direction:column;overflow:hidden}
+.rent-panel :deep(.el-card__body){min-height:0;overflow-x:hidden;overflow-y:auto;scrollbar-width:thin;scrollbar-color:rgba(0,0,0,.16) transparent}
+.rent-panel :deep(.el-card__body)::-webkit-scrollbar{width:5px}
+.rent-panel :deep(.el-card__body)::-webkit-scrollbar-thumb{background:rgba(0,0,0,.15);border-radius:999px}
 .rent-price{font-size:34px;margin:8px 0 4px}
 .rent-price small{font-size:16px;color:var(--grover-muted,#545454);font-weight:400}
 .rent-deposit{color:var(--grover-muted,#545454);font-size:13px;margin:0 0 12px}
@@ -889,12 +915,13 @@ onBeforeUnmount(() => {
 .large{height:280px;border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;font-size:16px}
 
 @media (max-width: 850px) {
-  .detail-scroll-panel {
+  .rent-panel {
+    position: static;
     max-height: none;
+    overflow: visible;
   }
-  .detail-scroll-panel :deep(.el-card__body) {
+  .rent-panel :deep(.el-card__body) {
     overflow-y: visible;
-    overscroll-behavior-y: auto;
   }
 }
 </style>

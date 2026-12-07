@@ -43,6 +43,10 @@ public class WebMvcConfig implements WebMvcConfigurer {
             "/api/items/recommend",
             "/api/items/*",
             "/api/items/*/available-periods",
+            "/api/geo/locate",
+            "/api/geo/reverse",
+            "/api/geo/search",
+            "/api/users/search",
             "/api/ping",
             // Knife4j / Swagger UI
             "/doc.html",

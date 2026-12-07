@@ -17,7 +17,7 @@ const props = defineProps({
   currentUserName: { type: String, default: '我' },
 })
 
-const emit = defineEmits(['load-more', 'action', 'retry', 'recall', 'delete', 'reedit'])
+const emit = defineEmits(['load-more', 'action', 'retry', 'recall', 'delete', 'reedit', 'open-profile'])
 
 const scrollEl = ref(null)
 let lastFirstId = null
@@ -214,7 +214,17 @@ watch(
         </div>
 
         <div v-else class="msg-row" :class="{ mine: isMine(item.message) }">
-          <div class="avatar a-md">
+          <button
+            v-if="!isMine(item.message) && peer.id"
+            type="button"
+            class="avatar a-md avatar--link"
+            :title="`查看 ${peer.name || '对方'} 的主页`"
+            :aria-label="`查看 ${peer.name || '对方'} 的主页`"
+            @click="emit('open-profile', peer.id)"
+          >
+            <img :src="avatarUrl(peer.avatar)" :alt="peer.name" />
+          </button>
+          <div v-else class="avatar a-md">
             <img
               :src="avatarUrl(isMine(item.message) ? currentUserAvatar : peer.avatar)"
               :alt="isMine(item.message) ? (currentUserName || '我') : peer.name"
@@ -256,6 +266,8 @@ watch(
                 :payload="item.message.payload || {}"
                 :context="conversation?.context || null"
                 :paid-orders="paidOrderKeys"
+                :is-mine="isMine(item.message)"
+                :current-user-id="currentUserId"
                 @action="(a) => emit('action', 'order', a)"
               />
 

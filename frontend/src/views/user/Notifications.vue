@@ -3,9 +3,11 @@ import { onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import request from '@/api/request'
+import { useUserStore } from '@/stores/user'
 import { NOTIFICATION_TYPE_META } from '@/utils/constants'
 
 const router = useRouter()
+const userStore = useUserStore()
 const rows = ref([])
 const total = ref(0)
 const page = ref(1)
@@ -74,20 +76,50 @@ async function open(row) {
   }
 
   if (row.refType === 'ORDER' && row.refId) {
-    router.push(`/orders/${row.refId}`)
+    const isAdminDisputeTask =
+      userStore.isAdmin &&
+      row.type === 'ORDER_DISPUTE' &&
+      /待仲裁|争议仲裁台/.test(`${row.title || ''} ${row.content || ''}`)
+    if (isAdminDisputeTask) {
+      router.push({ path: '/admin/disputes', query: { orderId: String(row.refId) } })
+    } else {
+      router.push(`/orders/${row.refId}`)
+    }
     return
   }
 
   const directItemId = Number(row.itemId) || (row.refType === 'ITEM' ? Number(row.refId) : 0)
-  if (directItemId > 0) {
-    router.push(`/items/${directItemId}`)
+  const myId = Number(userStore.userInfo?.id)
+  if (row.type === 'REALNAME_AUDIT') {
+    const refUid = Number(row.refId)
+    const isAdminReview =
+      userStore.isAdmin &&
+      ((refUid > 0 && myId > 0 && refUid !== myId) || /新.*实名|实名.*申请|待审核/.test(String(row.title || '')))
+    if (isAdminReview) {
+      router.push({ path: '/admin/audits', query: { tab: 'realnames' } })
+    } else {
+      router.push({ path: '/profile', hash: '#realname' })
+    }
     return
   }
 
   if (row.type === 'ITEM_AUDIT') {
+    const isAdminReview = userStore.isAdmin && /待审核|新的.*上架|上架申请/.test(String(row.title || ''))
+    if (isAdminReview) {
+      router.push({ path: '/admin/audits', query: { tab: 'items' } })
+      return
+    }
+    if (directItemId > 0) {
+      router.push(`/items/${directItemId}`)
+      return
+    }
     router.push('/items/mine')
-  } else if (row.type === 'REALNAME_AUDIT') {
-    router.push('/profile')
+    return
+  }
+
+  if (directItemId > 0) {
+    router.push(`/items/${directItemId}`)
+    return
   }
 }
 
@@ -118,7 +150,7 @@ const fmt = (v) => (v ? String(v).replace('T', ' ').slice(0, 16) : '')
     <header class="page-head">
       <div>
         <h1>站内通知</h1>
-        <p class="page-sub">订单流转、支付合同、交付提醒与审核结果将实时同步在这里。</p>
+        <p class="page-sub">订单流转、支付合同、交付提醒、争议仲裁与审核结果将实时同步在这里。</p>
       </div>
       <div class="notice-head-actions">
         <el-button :loading="markingAll" :disabled="!unreadTotal" @click="readAll">全部标为已读</el-button>
