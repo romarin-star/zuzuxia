@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import request from '@/api/request'
-import { ITEM_STATUS_META, REALNAME_STATUS_META } from '@/utils/constants'
+import { ITEM_STATUS_META, REALNAME_STATUS_META, avatarUrl } from '@/utils/constants'
 import { itemArt, itemFallbackArt } from '@/utils/storefront'
 
 const route = useRoute()
@@ -42,9 +42,12 @@ function onThumbError(id) {
   failedThumbs.value = next
 }
 
-function userInitial(row) {
-  const name = (row?.nickname || row?.realName || row?.username || '?').trim()
-  return name.slice(0, 1).toUpperCase()
+function onAvatarError(e) {
+  const img = e?.target
+  if (img && !img.dataset.fallbackApplied) {
+    img.dataset.fallbackApplied = '1'
+    img.src = avatarUrl('')
+  }
 }
 
 function formatDateTime(v) {
@@ -422,7 +425,7 @@ const maskId = (v) => (v && v.length > 8 ? v.slice(0, 4) + '**********' + v.slic
         </template>
       </el-table-column>
 
-      <el-table-column label="操作" width="190" align="right" fixed="right">
+      <el-table-column label="操作" width="190" align="right">
         <template #default="{ row }">
           <div class="ops">
             <el-button size="small" plain @click="openInspect(row)">预览</el-button>
@@ -473,7 +476,12 @@ const maskId = (v) => (v && v.length > 8 ? v.slice(0, 4) + '**********' + v.slic
       <el-table-column label="申请账号" min-width="190">
         <template #default="{ row }">
           <div class="user-cell">
-            <span class="user-avatar">{{ userInitial(row) }}</span>
+            <img
+              class="user-avatar"
+              :src="avatarUrl(row.avatar)"
+              :alt="row.nickname || row.username"
+              @error="onAvatarError"
+            />
             <div class="user-meta">
               <strong>{{ row.nickname || row.username }}</strong>
               <span>@{{ row.username }}</span>
@@ -515,7 +523,7 @@ const maskId = (v) => (v && v.length > 8 ? v.slice(0, 4) + '**********' + v.slic
         </template>
       </el-table-column>
 
-      <el-table-column label="操作" width="146" align="right" fixed="right">
+      <el-table-column label="操作" width="146" align="right">
         <template #default="{ row }">
           <div v-if="row.realnameStatus === 'PENDING'" class="ops">
             <el-button size="small" type="success" :loading="actingKey === `real-${row.id}`" :disabled="!!actingKey" @click="passReal(row)">通过</el-button>
@@ -821,13 +829,11 @@ const maskId = (v) => (v && v.length > 8 ? v.slice(0, 4) + '**********' + v.slic
 .user-avatar {
   width: 34px;
   height: 34px;
-  border-radius: 10px;
-  background: var(--tone-indigo-bg);
-  color: #4f46e5;
-  font-size: 13.5px;
-  font-weight: 800;
-  display: grid;
-  place-items: center;
+  border-radius: 50%;
+  object-fit: cover;
+  background: #fff;
+  border: 1.5px solid var(--line);
+  display: block;
   flex: none;
 }
 

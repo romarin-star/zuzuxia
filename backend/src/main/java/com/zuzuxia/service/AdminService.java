@@ -10,7 +10,7 @@ import static com.zuzuxia.common.ResultCode.*;
 public class AdminService {
     private final Database db;private final NotificationService notify;
     public AdminService(Database db,NotificationService notify){this.db=db;this.notify=notify;}
-    public Map<String,Object> users(Map<String,String>q){var args=new ArrayList<Object>();String from="from user where 1=1";if(q.containsKey("keyword")&&!q.get("keyword").isBlank()){from+=" and (username like ? or nickname like ?)";args.add("%"+q.get("keyword")+"%");args.add(args.getFirst());}return db.page("id,username,nickname,phone,role,status,credit_score,balance,frozen_balance,created_at",from,args,Integer.parseInt(q.getOrDefault("page","1")),Integer.parseInt(q.getOrDefault("size","10")),"id desc");}
+    public Map<String,Object> users(Map<String,String>q){var args=new ArrayList<Object>();String from="from user where 1=1";if(q.containsKey("keyword")&&!q.get("keyword").isBlank()){from+=" and (username like ? or nickname like ?)";args.add("%"+q.get("keyword")+"%");args.add(args.getFirst());}return db.page("id,username,nickname,avatar,phone,role,status,credit_score,balance,frozen_balance,created_at",from,args,Integer.parseInt(q.getOrDefault("page","1")),Integer.parseInt(q.getOrDefault("size","10")),"id desc");}
     /** 实名审核列表（默认待审核；证件号在接口层脱敏输出） */
     public Map<String,Object> realnames(Map<String,String>q){
         var args=new ArrayList<Object>();
@@ -18,7 +18,7 @@ public class AdminService {
         String status=q.getOrDefault("status","PENDING");
         if(!"ALL".equals(status)){from+=" and realname_status=?";args.add(status);}
         if(q.containsKey("keyword")&&!q.get("keyword").isBlank()){from+=" and (username like ? or nickname like ?)";args.add("%"+q.get("keyword")+"%");args.add(args.getLast());}
-        var page=db.page("id,username,nickname,real_name,id_card,realname_status,realname_reason,realname_at,created_at",from,args,Integer.parseInt(q.getOrDefault("page","1")),Integer.parseInt(q.getOrDefault("size","10")),"id desc");
+        var page=db.page("id,username,nickname,avatar,real_name,id_card,realname_status,realname_reason,realname_at,created_at",from,args,Integer.parseInt(q.getOrDefault("page","1")),Integer.parseInt(q.getOrDefault("size","10")),"id desc");
         @SuppressWarnings("unchecked")
         var rows=(List<Map<String,Object>>)page.get("list");
         for(var row:rows){
@@ -64,27 +64,29 @@ public class AdminService {
     @Transactional public void deleteCategory(long id){db.one("select id from category where id=? for update",id);require(db.count("select count(*) from item where category_id=?",id)==0,CONFLICT);require(db.update("delete from category where id=?",id)==1,NOT_FOUND);}
     public Map<String,Object> stats(){
         var out=new LinkedHashMap<String,Object>();
+        String validItemFrom="from item i join user u on u.id=i.owner_id join category c on c.id=i.category_id";
+        String validOrderFrom="from orders o join item i on i.id=o.item_id join user u on u.id=o.renter_id join user v on v.id=o.owner_id";
         out.put("userCount",db.count("select count(*) from user"));
         out.put("verifiedUserCount",db.count("select count(*) from user where realname_status='APPROVED'"));
         out.put("avgCreditScore",db.one("select coalesce(round(avg(credit_score),1),80) score from user where status='NORMAL'").get("score"));
-        out.put("itemCount",db.count("select count(*) from item"));
-        out.put("onShelfItemCount",db.count("select count(*) from item where status='ON_SHELF'"));
-        out.put("pendingItemCount",db.count("select count(*) from item where status='PENDING_REVIEW'"));
-        out.put("orderCount",db.count("select count(*) from orders"));
-        out.put("finishedOrderCount",db.count("select count(*) from orders where status='FINISHED'"));
-        out.put("activeOrderCount",db.count("select count(*) from orders where status in ('PENDING','RESERVED','PAID','RENTING','RETURNING','OVERDUE','DISPUTED')"));
-        out.put("overdueOrderCount",db.count("select count(*) from orders where status='OVERDUE' or (status='RENTING' and end_date<current_date)"));
-        out.put("totalRentAmount",db.one("select coalesce(sum(rent_amount),0) amount from orders where status='FINISHED'").get("amount"));
-        out.put("activeRentAmount",db.one("select coalesce(sum(rent_amount),0) amount from orders where status in ('PAID','RENTING','RETURNING','OVERDUE','DISPUTED')").get("amount"));
+        out.put("itemCount",db.count("select count(*) "+validItemFrom));
+        out.put("onShelfItemCount",db.count("select count(*) "+validItemFrom+" where i.status='ON_SHELF'"));
+        out.put("pendingItemCount",db.count("select count(*) "+validItemFrom+" where i.status='PENDING_REVIEW'"));
+        out.put("orderCount",db.count("select count(*) "+validOrderFrom));
+        out.put("finishedOrderCount",db.count("select count(*) "+validOrderFrom+" where o.status='FINISHED'"));
+        out.put("activeOrderCount",db.count("select count(*) "+validOrderFrom+" where o.status in ('PENDING','RESERVED','PAID','RENTING','RETURNING','OVERDUE','DISPUTED')"));
+        out.put("overdueOrderCount",db.count("select count(*) "+validOrderFrom+" where o.status='OVERDUE' or (o.status='RENTING' and o.end_date<current_date)"));
+        out.put("totalRentAmount",db.one("select coalesce(sum(o.rent_amount),0) amount "+validOrderFrom+" where o.status='FINISHED'").get("amount"));
+        out.put("activeRentAmount",db.one("select coalesce(sum(o.rent_amount),0) amount "+validOrderFrom+" where o.status in ('PAID','RENTING','RETURNING','OVERDUE','DISPUTED')").get("amount"));
         out.put("frozenDepositTotal",db.one("select coalesce(sum(frozen_balance),0) amount from user").get("amount"));
-        out.put("ordersByStatus",db.rows("select status,count(*) count from orders group by status"));
+        out.put("ordersByStatus",db.rows("select o.status,count(*) count "+validOrderFrom+" group by o.status"));
 
         // 近 14 天订单量与租金趋势（补齐空日期，确保折线图连续无断点）
         java.time.LocalDate today = java.time.LocalDate.now();
         java.time.LocalDate startDay = today.minusDays(13);
         var rawTrend = db.rows(
-                "select date_format(created_at, '%Y-%m-%d') day_key, count(*) order_count, coalesce(sum(rent_amount),0) rent_sum "
-                        + "from orders where created_at >= ? group by day_key order by day_key asc",
+                "select date_format(o.created_at, '%Y-%m-%d') day_key, count(*) order_count, coalesce(sum(o.rent_amount),0) rent_sum "
+                        + validOrderFrom + " where o.created_at >= ? group by day_key order by day_key asc",
                 startDay.atStartOfDay());
         Map<String, Map<String, Object>> trendByDay = new HashMap<>();
         for (var r : rawTrend) {
@@ -104,15 +106,17 @@ public class AdminService {
         }
         out.put("dailyTrend", dailyTrend);
 
-        // 品类在架库存与关联订单分布
+        // 品类在架库存与关联订单分布（仅统计关联用户有效的物品与订单）
         out.put("categoryStats", db.rows("""
                 select c.id, c.name,
                        count(distinct case when i.status='ON_SHELF' then i.id end) on_shelf_count,
                        count(distinct i.id) item_count,
                        count(distinct o.id) order_count
                   from category c
-                  left join item i on i.category_id=c.id
+                  left join item i on i.category_id=c.id and exists (select 1 from user iu where iu.id=i.owner_id)
                   left join orders o on o.item_id=i.id
+                       and exists (select 1 from user ru where ru.id=o.renter_id)
+                       and exists (select 1 from user ou where ou.id=o.owner_id)
                  group by c.id, c.name
                  order by item_count desc, order_count desc, c.sort asc
                 """));

@@ -733,21 +733,6 @@ onBeforeUnmount(() => {
         />
 
         <el-form label-position="top" class="rent-form">
-          <el-form-item label="取货地址">
-            <div class="apply-addr-card">
-              <div class="apply-addr-head">
-                <span class="apply-addr-label">出租方默认取货地址</span>
-                <span v-if="ownerDefaultAddr?.fromDefault" class="apply-addr-badge">默认地址</span>
-              </div>
-              <div class="apply-addr-meta">
-                <strong>{{ ownerDefaultAddr?.receiverName || item.ownerNickname || '出租方' }}</strong>
-                <span v-if="ownerDefaultAddr?.receiverPhone" class="apply-addr-phone">{{ ownerDefaultAddr.receiverPhone }}</span>
-              </div>
-              <p class="apply-addr-detail">{{ ownerFullAddress || '地点协商' }}</p>
-              <p class="apply-addr-note">下单后将按出租方默认地址取货，可在订单信息栏随时查看。</p>
-            </div>
-          </el-form-item>
-
           <el-form-item label="租借起止日期（含首尾两天）">
             <el-date-picker
               v-model="dates"
@@ -845,15 +830,6 @@ onBeforeUnmount(() => {
 .pickup-address{margin:0 0 10px;font-size:13px}
 .pickup-coord{margin:0;font-size:13px;font-variant-numeric:tabular-nums;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .description{line-height:1.9;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--grover-muted,#545454)}
-
-.apply-addr-card{width:100%;padding:12px 14px;border-radius:14px;border:1px solid var(--line-strong,#e2e2e2);background:var(--surface-2,#fbfbfb);line-height:1.5}
-.apply-addr-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:5px}
-.apply-addr-label{font-size:12px;font-weight:700;color:var(--ink-strong,#1d1d1d)}
-.apply-addr-meta{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:13px;color:var(--ink-strong,#1d1d1d);margin-bottom:3px}
-.apply-addr-phone{font-size:12.5px;color:var(--muted,#595959);font-variant-numeric:tabular-nums}
-.apply-addr-badge{display:inline-flex;align-items:center;padding:0 8px;height:20px;border-radius:999px;background:var(--brand-soft,#fff0f4);border:1px solid var(--brand-line,#ffd3de);color:var(--brand,#fe1251);font-size:11px;font-weight:700}
-.apply-addr-detail{margin:0;font-size:12.5px;color:var(--ink,#333);word-break:break-all}
-.apply-addr-note{margin:5px 0 0;font-size:11.5px;color:var(--subtle,#6f6f6f);line-height:1.45}
 
 .detail-section{margin-top:28px;padding-top:24px;border-top:1px solid var(--grover-border-light,#efefef)}
 .detail-section h3{font-size:15px;font-weight:700;color:var(--grover-ink,#282828);margin:0 0 14px}

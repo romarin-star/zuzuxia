@@ -135,7 +135,7 @@ const promoCards = computed(() =>
 
 const steps = [
   { icon: 'Search', title: '挑到合适的那件', body: '按品类浏览或直接搜索，价格、押金、取件点一眼看清。' },
-  { icon: 'Tickets', title: '选好日期再提交', body: '选起止日期提交申请，租金进入托管，出租人确认后生效。' },
+  { icon: 'Tickets', title: '选好日期即可下单', body: '选起止日期下单冻结押金，2 小时内完成支付，电子租赁合同即刻生效。' },
   { icon: 'Box', title: '当面取件当场验', body: '按约定地点取件，当面检查成色与配件，有问题当场说。' },
   { icon: 'RefreshLeft', title: '归还确认退押金', body: '发起归还，出租人验收通过后，押金原额退回钱包余额。' }
 ]

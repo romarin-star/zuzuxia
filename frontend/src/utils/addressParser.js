@@ -250,7 +250,6 @@ function looksLikeName(token) {
   if (!s || s.length > 12) return false
   if (/\d/.test(s)) return false
   if (ADDRESS_HINT_RE.test(s)) return false
-  // 中文姓名（2-6 字，含「张先生/陈阿姨」等常见称呼）或英文名
   if (/^[\u4e00-\u9fa5·]{2,6}$/.test(s)) return true
   if (/^[A-Za-z][A-Za-z\s.'-]{1,15}$/.test(s)) return true
   return false

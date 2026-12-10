@@ -5,6 +5,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import request from '@/api/request'
 import { createStream } from '@/api/stream'
+import { avatarUrl } from '@/utils/constants'
 import '@/styles/admin-theme.css'
 
 const COLLAPSE_STORAGE_KEY = 'zuzuxia_admin_aside_collapsed'
@@ -78,10 +79,13 @@ const pageGroupTitle = computed(() => {
   return hit ? hit.title : '管理后台'
 })
 
-const adminInitial = computed(() => {
-  const name = (userStore.nickname || userStore.userInfo?.username || '管').trim()
-  return name.slice(0, 1).toUpperCase()
-})
+function onAvatarError(e) {
+  const img = e?.target
+  if (img && !img.dataset.fallbackApplied) {
+    img.dataset.fallbackApplied = '1'
+    img.src = avatarUrl('')
+  }
+}
 
 const todayLabel = computed(() => {
   const now = new Date()
@@ -409,7 +413,12 @@ async function handleLogout() {
       <!-- 侧栏底部 -->
       <div class="aside-footer">
         <div class="aside-profile" :title="userStore.nickname || '平台管理员'">
-          <span class="aside-avatar">{{ adminInitial }}</span>
+          <img
+            class="aside-avatar"
+            :src="avatarUrl(userStore.userInfo?.avatar)"
+            :alt="userStore.nickname || '平台管理员'"
+            @error="onAvatarError"
+          />
           <div v-if="!collapsed" class="aside-profile-meta">
             <strong>{{ userStore.nickname || '平台管理员' }}</strong>
             <span>超级管理员</span>
@@ -901,12 +910,10 @@ async function handleLogout() {
   width: 34px;
   height: 34px;
   border-radius: 50%;
-  background: var(--brand);
-  color: #fff;
-  font-size: 13.5px;
-  font-weight: 800;
-  display: grid;
-  place-items: center;
+  object-fit: cover;
+  background: #fff;
+  border: 1.5px solid #fda4bd;
+  display: block;
   flex: none;
 }
 

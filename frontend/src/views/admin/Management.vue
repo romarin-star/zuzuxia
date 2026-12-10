@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import request from '@/api/request'
 import { useUserStore } from '@/stores/user'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ORDER_STATUS_META, ACTIVE_ORDER_STATUS_KEYS, ITEM_STATUS_META, USER_STATUS_META, formatFullAddress } from '@/utils/constants'
+import { ORDER_STATUS_META, ACTIVE_ORDER_STATUS_KEYS, ITEM_STATUS_META, USER_STATUS_META, avatarUrl, formatFullAddress } from '@/utils/constants'
 import { itemArt, itemFallbackArt } from '@/utils/storefront'
 
 const route = useRoute()
@@ -82,9 +82,12 @@ function formatShortDate(v) {
   return s.length === 10 ? s.slice(5) : s
 }
 
-function userInitial(row) {
-  const name = (row?.nickname || row?.username || '?').trim()
-  return name.slice(0, 1).toUpperCase()
+function onAvatarError(e) {
+  const img = e?.target
+  if (img && !img.dataset.fallbackApplied) {
+    img.dataset.fallbackApplied = '1'
+    img.src = avatarUrl('')
+  }
 }
 
 function creditTone(score) {
@@ -1116,7 +1119,13 @@ watch(
         <el-table-column label="用户" min-width="210">
           <template #default="{ row }">
             <div class="entity-cell">
-              <span class="avatar-chip" :class="{ 'avatar-chip--admin': row.role === 'ADMIN' }">{{ userInitial(row) }}</span>
+              <img
+                class="user-avatar-img"
+                :class="{ 'user-avatar-img--admin': row.role === 'ADMIN' }"
+                :src="avatarUrl(row.avatar)"
+                :alt="row.nickname || row.username"
+                @error="onAvatarError"
+              />
               <div class="entity-meta">
                 <strong>{{ row.nickname || row.username }}</strong>
                 <span>@{{ row.username }}<template v-if="row.phone"> · {{ row.phone }}</template></span>
@@ -1287,7 +1296,7 @@ watch(
       </el-table-column>
 
       <!-- 通用操作列 -->
-      <el-table-column label="操作" width="132" align="right" fixed="right">
+      <el-table-column label="操作" width="124" align="right">
         <template #default="{ row }">
           <el-button
             v-if="section === 'users'"
@@ -2446,22 +2455,19 @@ watch(
   color: var(--subtle);
 }
 
-.avatar-chip {
+.user-avatar-img {
   width: 36px;
   height: 36px;
-  border-radius: 10px;
-  background: #eef2ff;
-  color: #4f46e5;
-  font-size: 14px;
-  font-weight: 800;
-  display: grid;
-  place-items: center;
+  border-radius: 50%;
+  object-fit: cover;
+  background: #fff;
+  border: 1.5px solid var(--line);
+  display: block;
   flex: none;
 }
 
-.avatar-chip--admin {
-  background: linear-gradient(135deg, #fe1251, #ff5d88);
-  color: #fff;
+.user-avatar-img--admin {
+  border-color: #fda4bd;
 }
 
 .role-pill {

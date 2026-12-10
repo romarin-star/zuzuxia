@@ -744,7 +744,7 @@ async function save() {
 </template>
 
 <style scoped>
-.pub { max-width: 1040px; margin: 0 auto; padding: 8px 0 96px; }
+.pub { max-width: 1040px; margin: 0 auto; padding: 8px 0 36px; }
 .pub-head { margin-bottom: 18px; }
 .pub-head h1 { margin: 0 0 6px; font-family: var(--font-display); font-size: 30px; font-weight: 800; letter-spacing: -0.025em; color: var(--ink-strong, #1d1d1d); }
 .pub-sub { margin: 0; color: var(--muted); font-size: 13.5px; }
@@ -997,19 +997,15 @@ async function save() {
 }
 
 .pub-bar {
-  position: sticky;
-  bottom: 12px;
-  z-index: 5;
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.08);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  margin-top: 10px;
-  padding: 14px 22px;
-  background: rgba(255, 255, 255, 0.92);
-  backdrop-filter: blur(10px);
-  border: 1px solid var(--line, #f1f1f1);
+  flex-wrap: wrap;
+  margin-top: 16px;
+  padding: 16px 24px;
+  background: #fff;
+  border: 1.5px solid var(--line, #f1f1f1);
   border-radius: 18px;
 }
 .bar-hint { margin: 0; font-size: 13px; color: var(--muted); }

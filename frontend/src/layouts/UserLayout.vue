@@ -516,17 +516,6 @@ watch(
   () => (sheetOpen.value = false)
 )
 
-watch(
-  () => authModal.visible,
-  (open) => {
-    if (open) {
-      sheetOpen.value = false
-      closeMega()
-      closeSearch()
-    }
-  }
-)
-
 /* ── 账户菜单与登录弹窗 ── */
 const avatarOpen = ref(false)
 
@@ -1914,7 +1903,49 @@ const footerColumns = computed(() => [
   flex-direction: column;
 }
 
-/* ── 发布条 ── */
+/* ── 帮助引导条 ── */
+.invite-strip {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding-block: 22px;
+  border-top: 1px solid var(--line);
+}
+
+.invite-icon {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.invite-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.invite-title {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--ink-strong);
+  line-height: 1.4;
+}
+
+.invite-sub {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.55;
+}
+
 /* ── 页脚 ── */
 .site-footer {
   padding-block: 44px 28px;
@@ -2045,14 +2076,23 @@ const footerColumns = computed(() => [
 /* ── 响应式 ── */
 @media (max-width: 1180px) {
   .masthead-row {
-    gap: 16px;
+    gap: 14px;
   }
 
-  .action-text,
+  .masthead-actions {
+    gap: 10px;
+  }
+
+  /* 中屏收起次要文字与地址胶囊到菜单抽屉，同时露出菜单按钮并保留「我要出租」主入口 */
+  .action-text:not(.action-text--solid),
   .action-divider,
   .city-pill-wrap,
   .city-pill {
     display: none;
+  }
+
+  .menu-btn {
+    display: grid;
   }
 
   .catnav-row {
@@ -2061,8 +2101,13 @@ const footerColumns = computed(() => [
 }
 
 @media (max-width: 860px) {
-  .menu-btn {
-    display: grid;
+  .action-text--solid {
+    display: none;
+  }
+
+  .invite-strip {
+    flex-wrap: wrap;
+    gap: 12px 14px;
   }
 
   /* 参考站小屏把横向类目条收进菜单 */

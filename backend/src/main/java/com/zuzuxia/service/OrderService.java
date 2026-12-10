@@ -121,11 +121,15 @@ public class OrderService {
         return page;
     }
 
+    /** 仅统计关联物品、租用人、出租人均存在的有效订单，确保 summary() 与 list() 口径严格一致 */
+    private static final String VALID_ORDER_JOIN =
+            "from orders o join item i on i.id=o.item_id join user u on u.id=o.renter_id join user v on v.id=o.owner_id";
+
     /** 各状态订单计数，用于订单中心标签页徽章 */
     public Map<String,Object> summary(String type){
         long uid=UserContext.requireUserId();
-        String col="lent".equals(type)?"owner_id":"renter_id";
-        List<Map<String,Object>> rows=db.rows("select status,count(*) cnt from orders where "+col+"=? group by status",uid);
+        String col="lent".equals(type)?"o.owner_id":"o.renter_id";
+        List<Map<String,Object>> rows=db.rows("select o.status,count(*) cnt "+VALID_ORDER_JOIN+" where "+col+"=? group by o.status",uid);
         Map<String,Long> counts=new LinkedHashMap<>();
         long all=0;
         for(var r:rows){
@@ -133,9 +137,9 @@ public class OrderService {
             counts.put(String.valueOf(r.get("status")),c);
             all+=c;
         }
-        long rentedTotal=db.count("select count(*) from orders where renter_id=?",uid);
-        long lentTotal=db.count("select count(*) from orders where owner_id=?",uid);
-        long disputeTotal=db.count("select count(*) from orders where "+col+"=? and (status='DISPUTED' or (dispute_reason is not null and dispute_reason <> ''))",uid);
+        long rentedTotal=db.count("select count(*) "+VALID_ORDER_JOIN+" where o.renter_id=?",uid);
+        long lentTotal=db.count("select count(*) "+VALID_ORDER_JOIN+" where o.owner_id=?",uid);
+        long disputeTotal=db.count("select count(*) "+VALID_ORDER_JOIN+" where "+col+"=? and (o.status='DISPUTED' or (o.dispute_reason is not null and o.dispute_reason <> ''))",uid);
         Map<String,Object> res=new LinkedHashMap<>();
         res.put("all",all);
         res.put("counts",counts);

@@ -555,8 +555,8 @@ listCategories().then((v) => (categories.value = v)).catch(() => {})
 /* ── Filter panel（仅目录页）── */
 .catalog-filters{border:1.5px solid var(--line,#f1f1f1);border-radius:18px;background:#fff;padding:24px 28px}
 .catalog-toolbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-.catalog-toolbar .catalog-search{flex:1;max-width:650px}
-.catalog-search{display:flex;gap:12px;max-width:650px}
+.catalog-toolbar .catalog-search{flex:1;min-width:260px;max-width:680px}
+.catalog-search{display:flex;gap:12px;max-width:680px}
 .personal-search .el-input{flex:1}
 .cat-picker{position:relative;flex:none}
 .cat-trigger{display:inline-flex;align-items:center;gap:8px;height:52px;padding:0 20px;border:1px solid var(--grover-border,#e7e7e7);border-radius:999px;background:#fff;font:inherit;font-size:14px;font-weight:600;color:var(--grover-ink,#282828);cursor:pointer;transition:border-color .15s,color .15s,background .15s}

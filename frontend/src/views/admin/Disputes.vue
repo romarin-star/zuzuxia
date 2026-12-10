@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import request from '@/api/request'
-import { ORDER_STATUS_META, formatFullAddress } from '@/utils/constants'
+import { ORDER_STATUS_META, avatarUrl, formatFullAddress } from '@/utils/constants'
 import { itemArt, itemFallbackArt } from '@/utils/storefront'
 
 const route = useRoute()
@@ -69,8 +69,12 @@ function thumbOf(row) {
   return itemArt(row, []) || itemFallbackArt(row, []) || ''
 }
 
-function initialOf(name) {
-  return String(name || '?').trim().slice(0, 1).toUpperCase()
+function onAvatarError(e) {
+  const img = e?.target
+  if (img && !img.dataset.fallbackApplied) {
+    img.dataset.fallbackApplied = '1'
+    img.src = avatarUrl('')
+  }
 }
 
 function emitBadgeRefresh() {
@@ -582,7 +586,12 @@ onBeforeUnmount(() => {
           </div>
           <div class="party-strip">
             <div class="party-unit">
-              <span class="u-avatar u-avatar--renter">{{ initialOf(detail.renterNickname) }}</span>
+              <img
+                class="u-avatar u-avatar--renter"
+                :src="avatarUrl(detail.renterAvatar)"
+                :alt="detail.renterNickname || '租用方'"
+                @error="onAvatarError"
+              />
               <div class="u-copy">
                 <span class="u-role">租用方（被索赔方）</span>
                 <strong>{{ detail.renterNickname || '—' }}</strong>
@@ -591,7 +600,12 @@ onBeforeUnmount(() => {
             </div>
             <span class="party-arrow" aria-hidden="true">⇄</span>
             <div class="party-unit">
-              <span class="u-avatar u-avatar--owner">{{ initialOf(detail.ownerNickname) }}</span>
+              <img
+                class="u-avatar u-avatar--owner"
+                :src="avatarUrl(detail.ownerAvatar)"
+                :alt="detail.ownerNickname || '出租方'"
+                @error="onAvatarError"
+              />
               <div class="u-copy">
                 <span class="u-role">出租方（争议发起方）</span>
                 <strong>{{ detail.ownerNickname || '—' }}</strong>
@@ -1390,15 +1404,15 @@ onBeforeUnmount(() => {
   width: 36px;
   height: 36px;
   border-radius: 50%;
-  display: grid;
-  place-items: center;
-  font-size: 13.5px;
-  font-weight: 800;
+  object-fit: cover;
+  background: #fff;
+  border: 2px solid var(--line);
+  display: block;
   flex: none;
 }
 
-.u-avatar--renter { background: #eff6ff; color: #2563eb; }
-.u-avatar--owner { background: #fff1f5; color: #fe1251; }
+.u-avatar--renter { border-color: #bfdbfe; }
+.u-avatar--owner { border-color: #fda4bd; }
 
 .u-copy {
   display: flex;

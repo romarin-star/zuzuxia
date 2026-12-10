@@ -29,11 +29,13 @@ const EVENTS = new Set([
 
 const STALE_TIMEOUT_MS = 40000
 const WATCHDOG_INTERVAL_MS = 10000
+const HIDDEN_PAUSE_DELAY_MS = 5000
 
 const subscribers = new Set()
 let controller = null
 let reconnectTimer = null
 let watchdogTimer = null
+let hiddenPauseTimer = null
 let activeToken = ''
 let currentStatus = 'offline'
 let hasConnectedOnce = false
@@ -94,6 +96,8 @@ function abortCurrent() {
   connectionGen++
   clearTimeout(reconnectTimer)
   reconnectTimer = null
+  clearTimeout(hiddenPauseTimer)
+  hiddenPauseTimer = null
   if (controller) {
     controller.abort()
     controller = null
@@ -261,15 +265,43 @@ async function connect() {
 
 function onNetworkOnline() {
   if (!subscribers.size) return
+  if (typeof document !== 'undefined' && document.hidden) return
   if (currentStatus !== 'online') {
     forceReconnect()
   }
 }
 
 function onVisibilityChange() {
-  if (typeof document === 'undefined' || document.hidden || !subscribers.size) return
+  if (typeof document === 'undefined' || !subscribers.size) return
+  if (document.hidden) {
+    // 后台标签页延迟释放 SSE，避免多个新标签页同时占满浏览器 HTTP/1.1 同源 6 连接上限
+    clearTimeout(hiddenPauseTimer)
+    hiddenPauseTimer = setTimeout(() => {
+      hiddenPauseTimer = null
+      if (document.hidden && subscribers.size) {
+        abortCurrent()
+        stopWatchdog()
+        notifyStatus('offline')
+      }
+    }, HIDDEN_PAUSE_DELAY_MS)
+    return
+  }
+  clearTimeout(hiddenPauseTimer)
+  hiddenPauseTimer = null
   const stale = lastActivityAt && Date.now() - lastActivityAt > STALE_TIMEOUT_MS
   if (currentStatus !== 'online' || stale) {
+    forceReconnect()
+  }
+}
+
+function onPageUnload() {
+  abortCurrent()
+  stopWatchdog()
+  currentStatus = 'offline'
+}
+
+function onPageShow(event) {
+  if (event?.persisted && subscribers.size && !document.hidden) {
     forceReconnect()
   }
 }
@@ -279,14 +311,22 @@ function bindLifecycle() {
   lifecycleBound = true
   window.addEventListener('online', onNetworkOnline)
   window.addEventListener('focus', onVisibilityChange)
+  window.addEventListener('pagehide', onPageUnload)
+  window.addEventListener('beforeunload', onPageUnload)
+  window.addEventListener('pageshow', onPageShow)
   document.addEventListener('visibilitychange', onVisibilityChange)
 }
 
 function unbindLifecycle() {
   if (!lifecycleBound || typeof window === 'undefined') return
   lifecycleBound = false
+  clearTimeout(hiddenPauseTimer)
+  hiddenPauseTimer = null
   window.removeEventListener('online', onNetworkOnline)
   window.removeEventListener('focus', onVisibilityChange)
+  window.removeEventListener('pagehide', onPageUnload)
+  window.removeEventListener('beforeunload', onPageUnload)
+  window.removeEventListener('pageshow', onPageShow)
   document.removeEventListener('visibilitychange', onVisibilityChange)
 }
 

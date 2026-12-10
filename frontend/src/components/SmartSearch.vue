@@ -146,6 +146,8 @@ onUnmounted(() => { clearTimeout(timer); requestId++ })
 
 .ss-form {
   display: flex;
+  width: 100%;
+  flex: 1;
   background: #fff;
   padding: 6px;
   border: 1px solid var(--grover-border, #e7e7e7);
